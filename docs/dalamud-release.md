@@ -4,9 +4,12 @@ Follow the [shared release rules](../AGENTS.md#dalamud-release-flow) and the
 source repository's `AGENTS.md` for its build, tests, versioning, and workflow
 inputs. Use `aetherworkbench/DalamudRepo` for GitHub Actions, checkouts, and
 catalog writes. The [installer feed](https://forge.xel-serv.com/dpc/pluginmaster.json)
-and [GitHub releases](https://github.com/aetherworkbench/DalamudRepo/releases)
-are public. The [Forgejo release archive](https://forge.xel-serv.com/dpc/XelsDalamudRepo/releases)
-serves earlier downloads. Register new plugin publishers in [repos.txt](../repos.txt).
+serves `pluginmaster.json` from GitHub `main`. Existing DPC installer URLs
+serve the same catalog. Publish new packages to
+[GitHub Releases](https://github.com/aetherworkbench/DalamudRepo/releases).
+Earlier downloads remain in the
+[Forgejo release archive](https://forge.xel-serv.com/dpc/XelsDalamudRepo/releases).
+Register new plugin publishers in [repos.txt](../repos.txt).
 
 ## Stage and validate
 
@@ -80,6 +83,10 @@ that install and update point to the approved stable ZIP. For testing, verify
 the testing fields and preserve the stable entry. Use
 [the feed validator](../scripts/validate-feed.py) to check a local projection
 and add `--check-urls` when validating assets that are already public.
+
+When a stable release adds a plugin or changes its installer name or command,
+update the player-facing list in [README.md](../README.md) after verifying the
+public feed.
 
 ## Recover a partial release
 

@@ -2,5 +2,5 @@
 # Registered plugin publishers:
 # DoH SkillMaster
 # Twist of Fayte
-# Tweaks
+# Tinkerbox (replaces Tweaks on its first stable release)
 # xBMR (Publish xBMR Stable workflow)
