@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish verified Dalamud release assets and transactionally merge the public feed."""
+"""Publish verified Dalamud release assets and submit the catalog update for review."""
 
 import argparse
 import base64
@@ -20,7 +20,6 @@ from zipfile import ZipFile
 CATALOG = "aetherworkbench/DalamudRepo"
 API = f"https://api.github.com/repos/{CATALOG}"
 FEED_PATH = "pluginmaster.json"
-RAW_FEED = f"https://raw.githubusercontent.com/{CATALOG}/main/{FEED_PATH}"
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
@@ -135,12 +134,12 @@ def release_fields(args, download):
     }
 
 
-def merge_feed(before, staged, current):
+def merge_feed(before, staged, current, plugin_name):
     latest = feed_entries(current)
     merged = latest.copy()
     for name in before.keys() | staged.keys():
         original, desired = before.get(name), staged.get(name)
-        if original == desired or latest.get(name) == desired:
+        if latest.get(name) == desired or (name != plugin_name and original == desired):
             continue
         if latest.get(name) != original:
             raise ValueError(f"{name} changed during publication. Restage it against the current feed.")
@@ -153,32 +152,104 @@ def merge_feed(before, staged, current):
     return (json.dumps([merged[name] for name in sorted(merged)], indent=2) + "\n").encode()
 
 
-def current_feed(token):
-    file = api("GET", f"{API}/contents/{FEED_PATH}?ref=main", token)
-    return file["sha"], base64.b64decode(file["content"])
+def read_feed(token, ref):
+    query = urllib.parse.urlencode({"ref": ref})
+    file = api("GET", f"{API}/contents/{FEED_PATH}?{query}", token)
+    return base64.b64decode(file["content"])
 
 
-def update_feed(token, before, staged, name, prerelease):
-    # The installation token is scoped to the public catalog only.
-    feed_url = f"{API}/contents/{FEED_PATH}"
+def branch_head(token, branch):
+    endpoint = f"{API}/git/ref/heads/{branch}"
+    try:
+        return api("GET", endpoint, token)["object"]["sha"]
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        return None
+
+
+def find_feed_pull(token, branch):
+    query = urllib.parse.urlencode({"head": f"{CATALOG.split('/')[0]}:{branch}", "base": "main", "state": "all"})
+    pulls = api("GET", f"{API}/pulls?{query}", token)
+    if len(pulls) > 1:
+        raise ValueError(f"Expected one catalog pull request for {branch}")
+    return pulls[0] if pulls else None
+
+
+def verify_feed_branch(token, head, message_prefix, before, staged, plugin_name):
+    commit = api("GET", f"{API}/git/commits/{head}", token)
+    message = commit["message"]
+    baseline = message.removeprefix(message_prefix).strip()
+    if (
+        not message.startswith(message_prefix)
+        or not re.fullmatch(r"[a-f0-9]{40}", baseline)
+        or baseline not in {parent["sha"] for parent in commit["parents"]}
+    ):
+        raise ValueError("The catalog branch no longer belongs to this release")
+    changes = api("GET", f"{API}/compare/{baseline}...{head}", token)
+    if [file["filename"] for file in changes["files"]] != [FEED_PATH]:
+        raise ValueError("The catalog branch changes files outside the generated feed update")
+    original = read_feed(token, baseline)
+    if read_feed(token, head) != merge_feed(before, staged, original, plugin_name):
+        raise ValueError("The catalog branch does not match the prepared feed update")
+    return baseline
+
+
+def write_feed_branch(token, branch, head, base, desired, message):
+    base_tree = api("GET", f"{API}/git/commits/{base}", token)["tree"]["sha"]
+    tree = api("POST", f"{API}/git/trees", token, payload={
+        "base_tree": base_tree,
+        "tree": [{"path": FEED_PATH, "mode": "100644", "type": "blob", "content": desired.decode()}],
+    })["sha"]
+    sha = api("POST", f"{API}/git/commits", token, payload={
+        "message": message,
+        "tree": tree,
+        "parents": [base] if not head else [head, base],
+    })["sha"]
+    if head:
+        api("PATCH", f"{API}/git/refs/heads/{branch}", token, payload={"sha": sha, "force": False})
+    else:
+        api("POST", f"{API}/git/refs", token, payload={"ref": f"refs/heads/{branch}", "sha": sha})
+
+
+def submit_feed_pull(token, before, staged, args, release_url, marker):
+    branch = f"dpc-release/{args.tag}"
+    channel = "testing" if args.prerelease else "stable"
+    title = f"chore: update {args.internal_name} {channel} feed"
+    message_prefix = f"{title}\n\nDPC-Source-SHA: {args.source_sha}\nDPC-Feed-Base: "
     for attempt in range(3):
-        sha, current = current_feed(token)
-        desired = merge_feed(before, staged, current)
+        base = branch_head(token, "main")
+        if not base:
+            raise RuntimeError("Unable to resolve catalog main")
+        current = read_feed(token, base)
+        desired = merge_feed(before, staged, current, args.internal_name)
         if desired == current:
-            return
-        channel = "testing" if prerelease else "stable"
+            return ""
+
+        pull = find_feed_pull(token, branch)
+        if pull and (pull["state"] != "open" or pull["draft"] or marker not in (pull.get("body") or "")):
+            raise ValueError("The existing catalog pull request is closed, is a draft, or belongs to another release")
+        head = branch_head(token, branch)
+        baseline = verify_feed_branch(token, head, message_prefix, before, staged, args.internal_name) if head else None
         try:
-            api("PUT", feed_url, token, payload={
-                "message": f"chore: update {name} {channel} feed",
-                "branch": "main",
-                "sha": sha,
-                "content": base64.b64encode(desired).decode(),
-            })
+            if baseline != base:
+                write_feed_branch(token, branch, head, base, desired, message_prefix + base)
+            if not pull:
+                pull = api("POST", f"{API}/pulls", token, payload={
+                    "title": title,
+                    "head": branch,
+                    "base": "main",
+                    "draft": False,
+                    "body": (
+                        f"Update the {args.internal_name} {channel} feed for {args.tag}.\n\n"
+                        f"Source commit `{args.source_sha}`\n\n"
+                        f"[Verified public release]({release_url})\n\n{marker}"
+                    ),
+                })
+            return pull["html_url"]
         except ApiError as error:
             if error.status not in {409, 422} or attempt == 2:
                 raise
-        else:
-            return
 
 
 def asset_digest(payload):
@@ -310,8 +381,7 @@ def main():
     token = os.environ.get("DPC_PUBLISH_TOKEN")
     if not token:
         parser.error("DPC_PUBLISH_TOKEN must contain the restricted catalog installation token")
-    _, latest = current_feed(token)
-    merge_feed(before, staged, latest)
+    merge_feed(before, staged, read_feed(token, "main"), args.internal_name)
 
     marker = f"<!-- dpc-source-sha:{args.source_sha} -->"
     release = find_release(token, args.tag)
@@ -331,15 +401,9 @@ def main():
         })
 
     verify_public_assets(download_base, assets)
-    update_feed(token, before, staged, args.internal_name, args.prerelease)
-    for attempt in range(4):
-        live = feed_entries(anonymous(RAW_FEED)).get(args.internal_name, {})
-        if all(str(live.get(field)) == str(value) for field, value in expected_feed.items()):
-            print(f"https://github.com/{CATALOG}/releases/tag/{args.tag}")
-            return
-        if attempt < 3:
-            time.sleep(2 ** attempt)
-    raise ValueError("The public feed does not show the approved release")
+    release_url = f"https://github.com/{CATALOG}/releases/tag/{args.tag}"
+    feed_pr_url = submit_feed_pull(token, before, staged, args, release_url, marker)
+    print(json.dumps({"release_url": release_url, "feed_pr_url": feed_pr_url}))
 
 
 if __name__ == "__main__":
