@@ -32,6 +32,10 @@ inputs:
   app_client_id:
     description: DPC GitHub App client ID, required for publication.
     required: false
+  automatic_stable:
+    description: Whether the calling repository is enrolled in stable releases from approved merges.
+    default: 'false'
+    required: false
   dry_run:
     description: Validate the artifact and feed without publishing.
     default: 'true'
@@ -61,7 +65,7 @@ runs:
         ASSEMBLY_VERSION: ${{ inputs.assembly_version }}
         APP_CLIENT_ID: ${{ inputs.app_client_id }}
         DRY_RUN: ${{ inputs.dry_run }}
-        AUTOMATIC_STABLE: ${{ vars.DPC_AUTOMATIC_STABLE }}
+        AUTOMATIC_STABLE: ${{ inputs.automatic_stable }}
         GH_TOKEN: ${{ github.token }}
       run: |
         source_tag=${RELEASE_TAG#"$INTERNAL_NAME"-}

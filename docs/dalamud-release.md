@@ -104,6 +104,7 @@ for the catalog token. Keep source checkout, build, and tests in `prepare`.
           release_tag: ${{ needs.prepare.outputs.release_tag }}
           assembly_version: ${{ needs.prepare.outputs.assembly_version }}
           app_client_id: ${{ vars.DPC_APP_CLIENT_ID }}
+          automatic_stable: ${{ vars.DPC_AUTOMATIC_STABLE || 'false' }}
           dry_run: ${{ inputs.dry_run }}
 ```
 

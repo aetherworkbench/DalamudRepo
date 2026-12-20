@@ -337,6 +337,7 @@ jobs:
           release_tag: ${{ inputs.internal_name }}-${{ needs.prepare.outputs.source_tag }}
           assembly_version: ${{ needs.prepare.outputs.assembly_version }}
           app_client_id: ${{ vars.DPC_APP_CLIENT_ID }}
+          automatic_stable: ${{ vars.DPC_AUTOMATIC_STABLE || 'false' }}
           additional_assets: |
             ${{ inputs.icon_path != '' && format('{0}-icon.png', inputs.internal_name) || '' }}
             ${{ inputs.corresponding_source && format('{0}-source.zip', inputs.internal_name) || '' }}
