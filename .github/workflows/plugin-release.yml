@@ -46,6 +46,9 @@ on:
       release_url:
         description: Verified public release URL, set after publication.
         value: ${{ jobs.publish.outputs.release_url }}
+      feed_pr_url:
+        description: Catalog pull request URL if the feed still needs to merge.
+        value: ${{ jobs.publish.outputs.feed_pr_url }}
 
 permissions: {}
 
@@ -94,12 +97,12 @@ jobs:
               echo 'Set DPC_TOOLS_SHA to the audited shared tools commit before publishing.' >&2
               exit 1
             fi
-            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main || -z "$APPROVED_SHA" ]]; then
-              echo 'Publication requires a manual dispatch from main with an approved source SHA.' >&2
+            if [[ "$GITHUB_REF" != refs/heads/main || -z "$APPROVED_SHA" ]]; then
+              echo 'Publication requires main and a complete approved source SHA.' >&2
               exit 1
             fi
-            if [[ "$CHANNEL" == stable && "$APPROVED_SHA" != "$GITHUB_SHA" ]]; then
-              echo 'The approved stable release SHA must match the dispatch commit on main.' >&2
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && ( "$GITHUB_EVENT_NAME" != pull_request || "$CHANNEL" != stable ) ]]; then
+              echo 'Use a merged PR for stable publication or a permitted manual dispatch.' >&2
               exit 1
             fi
           fi
@@ -132,6 +135,17 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - name: Verify the approved merge event
+        if: github.event_name == 'pull_request' && inputs.dry_run == false
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          DPC_AUTOMATIC_STABLE: ${{ vars.DPC_AUTOMATIC_STABLE }}
+        run: |
+          python3 .xels-repo/scripts/verify-merge-release.py "$SOURCE_SHA"
+          jq -e --arg plugin "$INTERNAL_NAME" \
+            'any(.[]; .InternalName == $plugin and (.AssemblyVersion | type == "string"))' \
+            feed/pluginmaster.json >/dev/null
+
       - name: Record exact source, automation, and feed revisions
         id: revisions
         env:
@@ -154,11 +168,14 @@ jobs:
         id: version
         env:
           RELEASE_TYPE: ${{ inputs.release_type }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           mode=release
+          recovery=()
           if [[ "$CHANNEL" == testing ]]; then mode=testing; fi
+          if [[ "$CHANNEL" == stable && "$DRY_RUN" == false && "$RELEASE_TYPE" == auto ]]; then recovery+=(--resume-stable); fi
           python .xels-repo/scripts/calculate-version.py --mode "$mode" \
-            --release-type "$RELEASE_TYPE" --run-number "$GITHUB_RUN_NUMBER" \
+            --release-type "$RELEASE_TYPE" --run-number "$GITHUB_RUN_NUMBER" "${recovery[@]}" \
             --feed feed/pluginmaster.json --internal-name "$INTERNAL_NAME"
 
       - name: Set up .NET
@@ -268,6 +285,7 @@ jobs:
       id-token: write
     outputs:
       release_url: ${{ steps.catalog.outputs.release_url }}
+      feed_pr_url: ${{ steps.catalog.outputs.feed_pr_url }}
     env:
       SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
       TAG: ${{ needs.prepare.outputs.source_tag }}
@@ -289,8 +307,8 @@ jobs:
         run: |
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA" == "$APPROVED_SHA" ]]
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-testing\.[0-9]+)?$ ]]
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
-          if [[ "$CHANNEL" == stable ]]; then [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]; fi
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]; fi
           if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)"; then
             [[ "$tagged" == "$SOURCE_SHA" ]]
           else
@@ -319,6 +337,7 @@ jobs:
           release_tag: ${{ inputs.internal_name }}-${{ needs.prepare.outputs.source_tag }}
           assembly_version: ${{ needs.prepare.outputs.assembly_version }}
           app_client_id: ${{ vars.DPC_APP_CLIENT_ID }}
+          automatic_stable: ${{ vars.DPC_AUTOMATIC_STABLE || 'false' }}
           additional_assets: |
             ${{ inputs.icon_path != '' && format('{0}-icon.png', inputs.internal_name) || '' }}
             ${{ inputs.corresponding_source && format('{0}-source.zip', inputs.internal_name) || '' }}

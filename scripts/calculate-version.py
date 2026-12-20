@@ -67,9 +67,12 @@ def parse_stable_tag(tag: str) -> StableTag | None:
     return None
 
 
-def latest_stable_tag() -> StableTag:
+def latest_stable_tag(*, exclude_head: bool = False) -> StableTag:
     tags = []
-    for raw in run_git(["tag", "--list", "v*"], check=False).splitlines():
+    head_tags = set(run_git(["tag", "--points-at", "HEAD"], check=False).splitlines()) if exclude_head else set()
+    for raw in run_git(["tag", "--merged", "HEAD", "--list", "v*"], check=False).splitlines():
+        if raw in head_tags:
+            continue
         parsed = parse_stable_tag(raw.strip())
         if parsed is not None:
             tags.append(parsed)
@@ -228,9 +231,16 @@ def main() -> int:
     parser.add_argument("--feed", default="")
     parser.add_argument("--internal-name", default="")
     parser.add_argument("--repo", default="")
+    parser.add_argument("--resume-stable", action="store_true", help="Reuse a stable release tag already at the exact source commit")
     args = parser.parse_args()
 
     stable = latest_stable_tag()
+    resume = args.mode == "release" and args.resume_stable and stable.tag and stable.legacy_build == 0 and (
+        run_git(["rev-parse", f"refs/tags/{stable.tag}^{{commit}}"]) == run_git(["rev-parse", "HEAD"])
+    )
+    existing = stable if resume else None
+    if existing is not None:
+        stable = latest_stable_tag(exclude_head=True)
     messages = git_log_messages(stable.tag or None, oldest_first=True)
 
     next_version, bump = additive_bump(stable.version, messages, args.release_type)
@@ -255,6 +265,9 @@ def main() -> int:
         tag = f"v{testing_base[0]}.{testing_base[1]}.{testing_base[2]}-testing.{testing_build}"
         notes_from_ref = latest_testing.tag if latest_testing is not None else ("testing" if tag_exists("testing") else stable.tag)
     else:
+        if existing is not None:
+            next_version = existing.version
+            should_release = True
         assembly_version = f"{next_version[0]}.{next_version[1]}.{next_version[2]}.0"
         tag = f"v{next_version[0]}.{next_version[1]}.{next_version[2]}"
         notes_from_ref = stable.tag

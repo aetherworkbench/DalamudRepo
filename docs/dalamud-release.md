@@ -11,6 +11,22 @@ Earlier downloads remain in the
 [Forgejo release archive](https://forge.xel-serv.com/dpc/XelsDalamudRepo/releases).
 Register new plugin publishers in [repos.txt](../repos.txt).
 
+## Protected main and review
+
+Push changes to a topic branch and keep unfinished work in a draft. Mark a PR
+ready when it should merge and, for an eligible plugin change, publish. Use the
+[commit policy](../.github/workflows/commit-policy.yml) on PR commits alongside
+the repository's build checks. Use merge commits to preserve validated commit
+subjects for the release calculator.
+
+GitHub requires the check from the verified Proval App and conversation
+resolution. Proval reviews the current PR head and issues a formal verdict.
+List same-repository prerequisite issues on separate `Blocked by #123` lines
+in the PR description. Issues the PR fixes can use `Fixes #123`. Fix findings,
+record their resolution, and let Proval review the updated PR. When Proval or a
+required check is unavailable, inspect the check and webhook delivery. Retry
+the delivery or request a fresh review while GitHub keeps the PR open.
+
 ## Set up a source repository
 
 Use the [shared build and release workflow](../.github/workflows/plugin-release.yml)
@@ -63,15 +79,27 @@ The examples use `<DPC_COMMIT_SHA>` for the full, reviewed commit in this reposi
 In this example, `prepare` exposes `artifact_id`, `feed_sha`, `release_tag`,
 and `assembly_version` as job outputs. With `id: upload` on the artifact
 upload step, set `artifact_id: ${{ steps.upload.outputs.artifact-id }}` in
-`jobs.prepare.outputs`. Define `source_sha` and a boolean
-`dry_run` with a default of `true` in the source workflow's `workflow_dispatch`
-inputs. Use `contents: read` in the custom publish job and add `id-token: write`
-for the catalog token. Keep source checkout, build, and tests in `prepare`.
+`jobs.prepare.outputs`. Subscribe to `pull_request` with `types: [closed]`
+and `branches: [main]` for automatic publication. Define a required
+`source_sha` and a boolean `dry_run` with a default of `true` in the workflow's
+`workflow_dispatch` inputs. Use `merge_commit_sha` in `prepare` for a merged PR
+and `inputs.source_sha` for a manual dispatch. The prepare job should emit
+a release tag for a merged PR only when the repository's version rules call
+for a release. Use `contents: read` in the custom publish job and add
+`id-token: write` for the catalog token. Keep source checkout, build, and
+tests in `prepare`.
 
 ```yaml
   publish:
     needs: prepare
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      needs.prepare.outputs.release_tag != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'main' &&
+      vars.DPC_AUTOMATIC_STABLE == 'true'))
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -84,20 +112,21 @@ for the catalog token. Keep source checkout, build, and tests in `prepare`.
           feed_sha: ${{ needs.prepare.outputs.feed_sha }}
           internal_name: MyPlugin
           channel: stable
-          source_sha: ${{ inputs.source_sha }}
+          source_sha: ${{ github.event.pull_request.merge_commit_sha || inputs.source_sha }}
           release_tag: ${{ needs.prepare.outputs.release_tag }}
           assembly_version: ${{ needs.prepare.outputs.assembly_version }}
           app_client_id: ${{ vars.DPC_APP_CLIENT_ID }}
-          dry_run: ${{ inputs.dry_run }}
+          automatic_stable: ${{ vars.DPC_AUTOMATIC_STABLE || 'false' }}
+          dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 ```
 
-The action defaults to verification only and returns `release_url` after a
-successful public release. To publish, dispatch from `main` and pass the full
-approved source SHA with `dry_run: false`. For stable builds it must be the
-dispatch commit or an ancestor identified by the source tag. The action derives
-the source tag by removing `<InternalName>-` from the catalog release tag.
-Source tag creation belongs to the calling workflow. The shared build and
-release workflow records its source tag after publication.
+The action defaults to verification only. It returns `release_url` for the
+verified public package and `feed_pr_url` when the catalog update is awaiting
+merge. An enrolled stable workflow publishes from the exact `merge_commit_sha`
+of a closed, merged PR to `main`. Manual previews, testing, first publication,
+and tagged recovery use the repository's dispatch inputs. The action derives
+the source tag by removing `<InternalName>-` from the catalog release tag. The
+calling workflow owns source tag creation.
 
 DoH SkillMaster can use its existing `doh-skillmaster-release` artifact with
 `icon.png` and `DoHSkillMaster-source.zip` as additional assets. xBMR can use
@@ -108,13 +137,16 @@ version rules in their source workflows.
 
 Set `DPC_APP_CLIENT_ID` in the approved source repository. The DPC App owner
 registers a workload federation policy for the source repository and caller
-workflow on `main` with the `workflow_dispatch` event. If the policy restricts
+workflow on `main`. Allow `pull_request` for stable merges and
+`workflow_dispatch` for the documented manual paths. If the policy restricts
 `job_workflow_ref`, use the workflow that owns the publish job. This is the
 source workflow for a direct action call and `plugin-release.yml` for a caller
 using the shared release workflow. Match the complete ref in the claim,
 including the workflow SHA or branch suffix. Check that claim when moving a
 caller from `@main` to a SHA pin. The App installation is scoped to
-`aetherworkbench/DalamudRepo` with `Contents: write`. Follow
+`aetherworkbench/DalamudRepo` with `Contents: write` and `Pull requests: write`.
+Enable `DPC_AUTOMATIC_STABLE=true` only after protecting `main`, verifying the
+workflow and publisher scopes, and confirming a stable feed entry. Follow
 [GitHub's workload federation setup](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app).
 
 ## Stage and validate
@@ -160,7 +192,7 @@ can advance between preview and publication.
 | Channel | Publication and feed changes |
 | --- | --- |
 | Testing | Dispatch manually. Use a unique `vX.Y.Z-testing.N` source tag. The generated feed may change only `TestingAssemblyVersion`, `TestingDalamudApiLevel`, and `DownloadLinkTesting` on the existing stable entry. |
-| Stable | Use the manual stable workflow and its documented source version. Shared workflows use immutable `vX.Y.Z` tags unless the plugin has a documented exception. The generated feed updates `AssemblyVersion`, `DownloadLinkInstall`, `DownloadLinkUpdate`, and matching manifest metadata. The stable workflow may clear testing fields when that candidate has the same version base or is older than or equal to the stable version. |
+| Stable | An approved source merge evaluates the existing version rules. Eligible commits publish automatically for enrolled plugins. Shared workflows use immutable `vX.Y.Z` tags unless the plugin has a documented exception. The generated catalog PR updates `AssemblyVersion`, `DownloadLinkInstall`, `DownloadLinkUpdate`, and matching manifest metadata. It may clear testing fields for the same version base or an older candidate. |
 
 Publish ZIPs, manifests, icons, and required source archives on namespaced DPC
 releases. Put full release notes on the release or prerelease page. Keep them
@@ -177,8 +209,9 @@ Later releases generate notes from commits since the previous release.
 Generate `pluginmaster.json` with [the feed updater](../scripts/update-feed-entry.py).
 Make feed corrections in the generator. Preserve unrelated plugin entries and
 remove a listing only with explicit authorization. The
-[feed publisher](../scripts/github-publish.py) merges changes against the
-original staged baseline and protects concurrent updates. Keep the result valid
+[feed publisher](../scripts/github-publish.py) reconciles changes against the
+original staged baseline and opens a catalog PR. The PR requires fresh Proval
+approval and passing feed checks. Keep the result valid
 JSON with one entry per internal name.
 
 Use metadata mode for a catalog-only display update. Set `DPC_REPO_URL` only
@@ -189,7 +222,7 @@ fields intact.
 python3 scripts/update-feed-entry.py --feed-repo-dir . --mode metadata
 ```
 
-Verify assets without authentication before writing the feed. Compare public
+Verify assets without authentication before the catalog PR merges. Compare public
 package contents and the manifest and icon with the staged files, including
 any corresponding source. After publication, read the public feed and check
 the expected identity, version, API level and relevant download links. Verify
@@ -204,13 +237,17 @@ public feed.
 
 ## Recover a partial release
 
-- If a run stopped after creating a tag or release, retry with the exact source
-  SHA and version. A retry can finish an existing draft or its feed update.
+- If a run stopped after creating a tag or release, rerun it with the exact
+  source SHA and version. A retry can finish an existing draft or catalog PR.
   If a public release is missing an asset or an existing asset differs from
   the approved candidate, obtain approval for a new version.
-- If the feed changed during publication, inspect the live entry and regenerate
-  against a fresh snapshot. Preserve other plugin entries and avoid replaying a
-  stale feed file. Recheck the public release and feed after recovery.
+- If a generated catalog PR falls behind `main` and its staged artifact is
+  still available, rerun the `publish` job from the original source workflow
+  run. The publisher verifies the same immutable assets and refreshes the
+  existing PR against the current catalog. The new head requires fresh Proval
+  approval and CI. If the same plugin's live entry changed, inspect it and
+  restage the approved source SHA and version against a fresh snapshot.
+  Recheck the public release and feed after recovery.
 
 ## Tinkerbox identity change
 

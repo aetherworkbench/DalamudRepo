@@ -1,5 +1,5 @@
 name: Publish a Dalamud plugin to DPC
-description: Verify a staged release artifact, publish its assets, and update the public Dalamud feed.
+description: Verify a staged release artifact, publish its assets, and open a public catalog pull request.
 
 inputs:
   artifact_id:
@@ -32,6 +32,10 @@ inputs:
   app_client_id:
     description: DPC GitHub App client ID, required for publication.
     required: false
+  automatic_stable:
+    description: Whether the calling repository is enrolled in stable releases from approved merges.
+    default: 'false'
+    required: false
   dry_run:
     description: Validate the artifact and feed without publishing.
     default: 'true'
@@ -41,6 +45,9 @@ outputs:
   release_url:
     description: Verified public release URL, set after publication.
     value: ${{ steps.release.outputs.release_url }}
+  feed_pr_url:
+    description: Catalog pull request URL, empty for previews or when the feed already matches.
+    value: ${{ steps.release.outputs.feed_pr_url }}
 
 runs:
   using: composite
@@ -58,6 +65,7 @@ runs:
         ASSEMBLY_VERSION: ${{ inputs.assembly_version }}
         APP_CLIENT_ID: ${{ inputs.app_client_id }}
         DRY_RUN: ${{ inputs.dry_run }}
+        AUTOMATIC_STABLE: ${{ inputs.automatic_stable }}
         GH_TOKEN: ${{ github.token }}
       run: |
         source_tag=${RELEASE_TAG#"$INTERNAL_NAME"-}
@@ -76,18 +84,38 @@ runs:
           exit 1
         fi
         if [[ "$DRY_RUN" == false ]]; then
-          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main || -z "$APP_CLIENT_ID" ]]; then
-            echo 'Publication requires a manual dispatch from main and the DPC App client ID.' >&2
+          if [[ "$GITHUB_REF" != refs/heads/main || -z "$APP_CLIENT_ID" ]]; then
+            echo 'Publication requires a main branch event and the DPC App client ID.' >&2
             exit 1
           fi
-          if [[ "$CHANNEL" == stable && "$SOURCE_SHA" != "$GITHUB_SHA" ]]; then
-            tagged_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$source_tag" --jq .sha)
-            comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SOURCE_SHA...$GITHUB_SHA" --jq .status)
-            if [[ "$tagged_sha" != "$SOURCE_SHA" || "$comparison" != ahead ]]; then
-              echo 'An older stable source commit must be tagged on main with the source version tag.' >&2
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              if [[ "$CHANNEL" != stable || "$AUTOMATIC_STABLE" != true ]] ||
+                 ! jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" '
+                   .action == "closed" and .pull_request.merged == true and
+                   .pull_request.base.ref == "main" and
+                   .pull_request.base.repo.full_name == $repo and
+                   .pull_request.merge_commit_sha == $sha
+                 ' "$GITHUB_EVENT_PATH" >/dev/null; then
+                echo 'Automatic stable publication requires the exact commit from an approved merge into main.' >&2
+                exit 1
+              fi
+              ;;
+            workflow_dispatch)
+              if [[ "$CHANNEL" == stable && ( "$SOURCE_SHA" != "$GITHUB_SHA" || "$AUTOMATIC_STABLE" == true ) ]]; then
+                tagged_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$source_tag" --jq .sha)
+                comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SOURCE_SHA...$GITHUB_SHA" --jq .status)
+                if [[ "$tagged_sha" != "$SOURCE_SHA" || ( "$comparison" != ahead && "$comparison" != identical ) ]]; then
+                  echo 'Manual stable publication for this commit requires its existing source version tag on main.' >&2
+                  exit 1
+                fi
+              fi
+              ;;
+            *)
+              echo 'Publication requires a merged pull request or a manual dispatch from main.' >&2
               exit 1
-            fi
-          fi
+              ;;
+          esac
         fi
         directory=$(mktemp -d "$GITHUB_WORKSPACE/.dpc-publish.XXXXXX")
         printf 'directory=%s\n' "${directory##*/}" >> "$GITHUB_OUTPUT"
@@ -115,6 +143,7 @@ runs:
         owner: aetherworkbench
         repositories: DalamudRepo
         permission-contents: write
+        permission-pull-requests: write
 
     - name: Verify the staged release and publish when approved
       id: release
@@ -160,5 +189,7 @@ runs:
           --assembly-version "$ASSEMBLY_VERSION" --api-level "$api_level" "${args[@]}")
         printf '%s\n' "$result"
         if [[ "$DRY_RUN" == false ]]; then
-          printf 'release_url=%s\n' "$result" >> "$GITHUB_OUTPUT"
+          release_url=$(jq -er '.release_url' <<< "$result")
+          feed_pr_url=$(jq -er '.feed_pr_url' <<< "$result")
+          printf 'release_url=%s\nfeed_pr_url=%s\n' "$release_url" "$feed_pr_url" >> "$GITHUB_OUTPUT"
         fi
