@@ -38,9 +38,36 @@ checks as a prerequisite job in the caller workflow. Pin `uses` and
 The caller grants `contents: write` for the source tag and `id-token: write`
 for catalog publication. The build job receives `contents: read`.
 
+Subscribe to closed PRs targeting `main` for automatic stable releases. The
+caller uses the merged SHA after a merge and the supplied SHA for manual
+publication. Keep the manual dry run enabled by default for previews and
+recovery checks.
+
 ```yaml
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full approved source SHA (required to publish)
+        type: string
+      dry_run:
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: stable-release
+  queue: max
+
 jobs:
   release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged && vars.DPC_AUTOMATIC_STABLE == 'true')
     permissions:
       contents: write
       id-token: write
@@ -49,8 +76,8 @@ jobs:
       plugin_project_path: MyPlugin/MyPlugin.csproj
       internal_name: MyPlugin
       channel: stable
-      source_sha: ${{ inputs.source_sha }}
-      dry_run: ${{ inputs.dry_run }}
+      source_sha: ${{ github.event.pull_request.merge_commit_sha || inputs.source_sha }}
+      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
       automation_ref: <DPC_COMMIT_SHA>
 ```
 
