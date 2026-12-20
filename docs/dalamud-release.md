@@ -3,9 +3,8 @@
 Follow the [shared release rules](../AGENTS.md#dalamud-release-flow) and the
 source repository's `AGENTS.md` for its build, tests, versioning, and workflow
 inputs. Use `aetherworkbench/DalamudRepo` for GitHub Actions, checkouts, and
-catalog writes. The [installer feed](https://forge.xel-serv.com/dpc/pluginmaster.json)
-serves `pluginmaster.json` from GitHub `main`. Existing DPC installer URLs
-serve the same catalog. Publish new packages to
+catalog writes. The [installer feed](https://raw.githubusercontent.com/aetherworkbench/DalamudRepo/main/pluginmaster.json)
+is served directly from GitHub `main`. Publish new packages to
 [GitHub Releases](https://github.com/aetherworkbench/DalamudRepo/releases).
 Earlier downloads remain in the
 [Forgejo release archive](https://forge.xel-serv.com/dpc/XelsDalamudRepo/releases).
@@ -100,13 +99,10 @@ public feed.
 
 ## Tinkerbox identity change
 
-Tinkerbox is the new name for the Tweaks project. Keep the existing `XelsTweaks`
-entry displayed as **Tweaks** until the approved stable assets for the renamed
-build are public and verified. That publication adds `Tinkerbox` and removes
-`XelsTweaks` in the same generated feed update. Update the existing plugin row
-in [README.md](../README.md) to show **Tinkerbox** as the installer name and
-`/tinkerbox` as the command. Testing publication starts after the stable listing
-exists. Preserve historical Tweaks attachments and download URLs.
+Tinkerbox is the new name for the Tweaks project. The first stable GitHub
+publication replaced `XelsTweaks` with `Tinkerbox` in the same generated feed
+update. Publish stable and testing builds under the `Tinkerbox` identity and
+preserve historical Tweaks attachments and download URLs.
 
 ## xBMR publication and the XCAI retirement
 
@@ -123,10 +119,9 @@ its base and derive the install version with the source repository's
 - Dalamud installs `X.Y.Z.(U * 100 + F)`, with `F` limited to 0–99. Use the value
   from the source validation script. The shared version calculator and the
   superseded `v7.5.7` bootstrap are excluded from xBMR version selection.
-- Retain the legacy public-source workflow and historical releases through
-  migration. Retire that fallback after the first approved GitHub private-source
-  release is verified. Preserve release scopes, old tags and assets, and
-  unrelated feed entries.
+- The legacy public-source workflow is part of the Forgejo archive. Publish
+  through the private GitHub workflow. Preserve release scopes, old tags and
+  assets, and unrelated feed entries.
 - Standalone `XelsCombatAI` is retired. Restoring its feed entry, publisher
   workflows or Actions access requires explicit maintainer authorization.
   When publishing the integrated xBMR replacement, remove standalone XCAI in the

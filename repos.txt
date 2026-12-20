@@ -3,4 +3,4 @@
 # DoH SkillMaster
 # Twist of Fayte
 # Tinkerbox (formerly Tweaks)
-# xBMR (Publish xBMR Stable workflow)
+# xBMR (Release xBMR to DPC workflow)
