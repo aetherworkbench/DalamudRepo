@@ -1,0 +1,41 @@
+name: Commit policy
+
+on:
+  workflow_call:
+    inputs:
+      automation_ref:
+        description: Reviewed DPC tools commit or pilot branch
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  conventional-commits:
+    name: Conventional Commits
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout pull request
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout DPC tools
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: aetherworkbench/DalamudRepo
+          ref: ${{ inputs.automation_ref }}
+          path: .dpc-tools
+          persist-credentials: false
+
+      - name: Validate the pull request commit range
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          python3 .dpc-tools/scripts/validate-commit-messages.py --range "$BASE_SHA..$HEAD_SHA"

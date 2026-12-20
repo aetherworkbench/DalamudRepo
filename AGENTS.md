@@ -25,19 +25,21 @@ own documented scope and publication rules.
   when the answer changes scope, access, a public release, or breaking or
   irreversible behavior. Record consequential assumptions and open checks in
   the relevant issue or approved plan.
-- For an authorized push, work in the intended repository and push the verified
-  commit directly to the target branch. Do not open pull requests. Preserve
-  other work in an isolated checkout when needed, stage only intended paths,
-  and fast-forward without rewriting history. If the branch advances, review
-  and integrate the new changes, then rerun the affected checks.
+- Push verified commits to a topic branch and preserve other work in an
+  isolated checkout. Use a draft PR for work that should stay open. Mark a PR
+  ready when the work is authorized to land on `main`. Every change to
+  `main`, including catalog automation and recovery, goes through a PR.
+- Proval reviews the current PR head. Fix each blocker, record the resolution
+  on the PR, and wait for fresh approval and CI. A ready PR merges
+  automatically when Proval approves, the checks pass, and review threads and
+  designated blocking issues are resolved. Leave the PR open if a gate fails.
 - Start with focused checks. Report build, test, package, and in-game evidence
   separately. Use the approved build environment and follow the workstation's
   test limits. Verify the remote commit and its CI after pushing. Fix or revert
   regressions within the approved scope and report anything still blocked.
-- Before pushing saved-data, plugin identity, IPC, or release workflow changes
-  to the default branch, have a separate agent review the exact diff against
-  the expected behavior. Where supported, verify the candidate in CI on a
-  temporary branch and fast-forward that same commit. Recheck a changed commit.
+- Before marking saved-data, plugin identity, IPC, or release workflow changes
+  ready, have a separate agent review the exact diff. Verify the candidate
+  through CI and recheck a changed commit.
 - Keep this file and source `AGENTS.md` files short. Link to the owning build,
   test, and behavior docs and update those docs with the change. Capture a
   repeat failure in a focused regression check or durable instructions.
@@ -62,16 +64,20 @@ repository's release instructions. Use the shared [release workflow](.github/wor
 or the shared [publishing action](action.yml) when a plugin prepares its own
 package. Pin the reviewed DPC commit in the source workflow.
 
-1. Identify the source commit, release ref, version, and any required immutable
-   tag. Run the required build, tests, package checks, and supported dry run.
-2. Get the product owner's explicit approval for that stable release. Dispatch
-   the source workflow for the approved commit and verify the run used it.
-3. Publish through DPC and verify the public release assets and resulting feed.
-   Record the source SHA, run, release URL, and any outstanding in-game checks.
+1. Prepare the version and release notes using the source repository's rules.
+   Run required build, tests, package checks, and any supported preview.
+2. Land the approved source PR. For an enrolled plugin the merge starts stable
+   release evaluation at its exact merged SHA. Get explicit authorization
+   for a first public release or a manual testing publication.
+3. Follow the generated catalog PR through Proval and feed validation. Verify
+   public assets and the feed after it merges. Record the source SHA, workflow
+   run, release URL, catalog PR, and any outstanding in-game checks.
 
 ## Commit Message Standards
 
-Use Conventional Commits for all agent-authored commits. The release automation validates non-merge commit subjects on pushes to `main` and before publishing testing or stable builds.
+Use Conventional Commits for all agent-authored commits. Validate every
+non-merge commit in a PR before merging to `main`. The release workflow also
+validates its release range where supported.
 
 - Use the DPC publisher's neutral Git author for agent commits in this public
   repository. Preserve attribution in existing commit history and notices.

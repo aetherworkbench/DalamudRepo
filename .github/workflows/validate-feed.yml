@@ -10,22 +10,47 @@ on:
       - scripts/update-feed-entry.py
       - scripts/validate-feed.py
       - .github/workflows/validate-feed.yml
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: dpc-feed-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  commit-policy:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/commit-policy.yml
+    with:
+      automation_ref: ${{ github.sha }}
+
   feed:
+    name: DPC feed
     runs-on: ubuntu-22.04
     outputs:
       artifact_id: ${{ steps.preview.outputs.artifact-id }}
+      feed_sha: ${{ steps.baseline.outputs.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          fetch-depth: 2
           persist-credentials: false
       - run: python scripts/validate-feed.py --allowed-host forge.xel-serv.com --allowed-host github.com
       - run: python -m unittest discover -s tests
+
+      - name: Verify changed public packages
+        if: github.event_name == 'pull_request'
+        run: |
+          git show HEAD^1:pluginmaster.json > "$RUNNER_TEMP/feed-base.json"
+          python scripts/validate-feed.py --changed-from "$RUNNER_TEMP/feed-base.json"
+
+      - name: Record the staged feed commit
+        id: baseline
+        run: git rev-parse --verify HEAD | sed 's/^/sha=/' >> "$GITHUB_OUTPUT"
 
       - name: Stage a publisher preview fixture
         shell: bash
@@ -63,8 +88,10 @@ jobs:
           name: publisher-preview-${{ github.run_attempt }}
           path: preview/
           if-no-files-found: error
+          retention-days: 1
 
   publisher-preview:
+    name: DPC publisher preview
     needs: feed
     runs-on: ubuntu-22.04
     steps:
@@ -76,13 +103,14 @@ jobs:
         uses: ./
         with:
           artifact_id: ${{ needs.feed.outputs.artifact_id }}
-          feed_sha: ${{ job.workflow_sha }}
+          feed_sha: ${{ needs.feed.outputs.feed_sha }}
           internal_name: DpcPreviewFixture
           channel: stable
           source_sha: ${{ github.sha }}
           release_tag: DpcPreviewFixture-v1.0.0
           assembly_version: '1.0.0.0'
-      - name: Check that the preview produced no public release URL
+      - name: Check that the preview did not publish
         env:
           RELEASE_URL: ${{ steps.publish.outputs.release_url }}
-        run: test -z "$RELEASE_URL"
+          FEED_PR_URL: ${{ steps.publish.outputs.feed_pr_url }}
+        run: test -z "$RELEASE_URL" && test -z "$FEED_PR_URL"
