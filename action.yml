@@ -1,0 +1,164 @@
+name: Publish a Dalamud plugin to DPC
+description: Verify a staged release artifact, publish its assets, and update the public Dalamud feed.
+
+inputs:
+  artifact_id:
+    description: ID of the staged artifact uploaded earlier in this run.
+    required: true
+  feed_sha:
+    description: Commit of aetherworkbench/DalamudRepo used to stage pluginmaster.json.
+    required: true
+  internal_name:
+    description: Plugin manifest InternalName.
+    required: true
+  channel:
+    description: Release channel, stable or testing.
+    required: true
+  source_sha:
+    description: Full approved commit SHA in the calling repository.
+    required: true
+  release_tag:
+    description: Namespaced catalog release tag, such as MyPlugin-v1.2.3.
+    required: true
+  assembly_version:
+    description: Four-part version loaded by Dalamud.
+    required: true
+  release_title:
+    description: Optional public release title. Defaults to the internal name and version tag.
+    required: false
+  additional_assets:
+    description: Optional newline-separated public asset filenames at the root of the artifact.
+    required: false
+  app_client_id:
+    description: DPC GitHub App client ID, required for publication.
+    required: false
+  dry_run:
+    description: Validate the artifact and feed without publishing.
+    default: 'true'
+    required: false
+
+outputs:
+  release_url:
+    description: Verified public release URL, set after publication.
+    value: ${{ steps.release.outputs.release_url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate release selection
+      id: request
+      shell: bash
+      env:
+        ARTIFACT_ID: ${{ inputs.artifact_id }}
+        FEED_SHA: ${{ inputs.feed_sha }}
+        INTERNAL_NAME: ${{ inputs.internal_name }}
+        CHANNEL: ${{ inputs.channel }}
+        SOURCE_SHA: ${{ inputs.source_sha }}
+        RELEASE_TAG: ${{ inputs.release_tag }}
+        ASSEMBLY_VERSION: ${{ inputs.assembly_version }}
+        APP_CLIENT_ID: ${{ inputs.app_client_id }}
+        DRY_RUN: ${{ inputs.dry_run }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        source_tag=${RELEASE_TAG#"$INTERNAL_NAME"-}
+        if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ || ! "$FEED_SHA" =~ ^[0-9a-f]{40}$ ||
+              ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ || ! "$ASSEMBLY_VERSION" =~ ^[0-9]+(\.[0-9]+){3}$ ||
+              ! "$INTERNAL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$RELEASE_TAG" != "$INTERNAL_NAME"-* ||
+              ! "$source_tag" =~ ^v[0-9]+(\.[0-9]+){2,4}(-testing\.[0-9]+)?$ ||
+              ( "$CHANNEL" != stable && "$CHANNEL" != testing ) ||
+              ( "$DRY_RUN" != true && "$DRY_RUN" != false ) ]]; then
+          echo 'Check the artifact ID, full commit SHAs, plugin name, release tag, version, channel, and dry_run.' >&2
+          exit 1
+        fi
+        if [[ ( "$CHANNEL" == testing && "$source_tag" != *-testing.* ) ||
+              ( "$CHANNEL" == stable && "$source_tag" == *-testing.* ) ]]; then
+          echo 'The release tag must match the release channel.' >&2
+          exit 1
+        fi
+        if [[ "$DRY_RUN" == false ]]; then
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main || -z "$APP_CLIENT_ID" ]]; then
+            echo 'Publication requires a manual dispatch from main and the DPC App client ID.' >&2
+            exit 1
+          fi
+          if [[ "$CHANNEL" == stable && "$SOURCE_SHA" != "$GITHUB_SHA" ]]; then
+            tagged_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$source_tag" --jq .sha)
+            comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SOURCE_SHA...$GITHUB_SHA" --jq .status)
+            if [[ "$tagged_sha" != "$SOURCE_SHA" || "$comparison" != ahead ]]; then
+              echo 'An older stable source commit must be tagged on main with the source version tag.' >&2
+              exit 1
+            fi
+          fi
+        fi
+        directory=$(mktemp -d "$GITHUB_WORKSPACE/.dpc-publish.XXXXXX")
+        printf 'directory=%s\n' "${directory##*/}" >> "$GITHUB_OUTPUT"
+
+    - name: Check out the staged feed baseline
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        repository: aetherworkbench/DalamudRepo
+        ref: ${{ inputs.feed_sha }}
+        path: ${{ steps.request.outputs.directory }}/feed
+        persist-credentials: false
+
+    - name: Download the staged artifact from this run
+      uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+      with:
+        artifact-ids: ${{ inputs.artifact_id }}
+        path: ${{ steps.request.outputs.directory }}/assets
+
+    - name: Request a catalog-scoped installation token
+      id: catalog-token
+      if: inputs.dry_run == 'false'
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+      with:
+        client-id: ${{ inputs.app_client_id }}
+        owner: aetherworkbench
+        repositories: DalamudRepo
+        permission-contents: write
+
+    - name: Verify the staged release and publish when approved
+      id: release
+      shell: bash
+      env:
+        ACTION_ROOT: ${{ github.action_path }}
+        DIRECTORY: ${{ steps.request.outputs.directory }}
+        FEED_SHA: ${{ inputs.feed_sha }}
+        INTERNAL_NAME: ${{ inputs.internal_name }}
+        CHANNEL: ${{ inputs.channel }}
+        SOURCE_SHA: ${{ inputs.source_sha }}
+        RELEASE_TAG: ${{ inputs.release_tag }}
+        ASSEMBLY_VERSION: ${{ inputs.assembly_version }}
+        RELEASE_TITLE: ${{ inputs.release_title }}
+        ADDITIONAL_ASSETS: ${{ inputs.additional_assets }}
+        DRY_RUN: ${{ inputs.dry_run }}
+        DPC_PUBLISH_TOKEN: ${{ steps.catalog-token.outputs.token }}
+      run: |
+        assets="$GITHUB_WORKSPACE/$DIRECTORY/assets"
+        feed="$GITHUB_WORKSPACE/$DIRECTORY/feed"
+        [[ "$(git -C "$feed" rev-parse HEAD)" == "$FEED_SHA" ]]
+        cp -- "$assets/pluginmaster.json" "$feed/pluginmaster.json"
+        python3 "$ACTION_ROOT/scripts/validate-feed.py" --feed "$feed/pluginmaster.json"
+
+        manifest="$assets/$INTERNAL_NAME.json"
+        api_level=$(jq -er '.DalamudApiLevel | tonumber | select(. > 0 and . == floor)' "$manifest")
+        title=${RELEASE_TITLE:-"$INTERNAL_NAME ${RELEASE_TAG#"$INTERNAL_NAME"-}"}
+        args=(--asset "$assets/$INTERNAL_NAME.zip" --asset "$manifest")
+        while IFS= read -r asset; do
+          [[ -n "$asset" ]] || continue
+          if [[ ! "$asset" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$asset" == pluginmaster.json || "$asset" == release-notes.md ]]; then
+            echo 'Additional assets must be public filenames at the root of the artifact.' >&2
+            exit 1
+          fi
+          args+=(--asset "$assets/$asset")
+        done <<< "$ADDITIONAL_ASSETS"
+        if [[ "$CHANNEL" == testing ]]; then args+=(--prerelease); fi
+        if [[ "$DRY_RUN" == true ]]; then args+=(--check-only); fi
+
+        result=$(python3 "$ACTION_ROOT/scripts/github-publish.py" --repo aetherworkbench/DalamudRepo \
+          --tag "$RELEASE_TAG" --title "$title" --notes "$assets/release-notes.md" \
+          --source-sha "$SOURCE_SHA" --feed-dir "$feed" --internal-name "$INTERNAL_NAME" \
+          --assembly-version "$ASSEMBLY_VERSION" --api-level "$api_level" "${args[@]}")
+        printf '%s\n' "$result"
+        if [[ "$DRY_RUN" == false ]]; then
+          printf 'release_url=%s\n' "$result" >> "$GITHUB_OUTPUT"
+        fi

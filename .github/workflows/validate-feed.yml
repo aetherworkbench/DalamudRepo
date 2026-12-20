@@ -4,7 +4,10 @@ on:
   push:
     branches: [main]
     paths:
+      - action.yml
       - pluginmaster.json
+      - scripts/github-publish.py
+      - scripts/update-feed-entry.py
       - scripts/validate-feed.py
       - .github/workflows/validate-feed.yml
   workflow_dispatch:
@@ -15,8 +18,71 @@ permissions:
 jobs:
   feed:
     runs-on: ubuntu-22.04
+    outputs:
+      artifact_id: ${{ steps.preview.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - run: python scripts/validate-feed.py --allowed-host forge.xel-serv.com --allowed-host github.com
+      - run: python -m unittest discover -s tests
+
+      - name: Stage a publisher preview fixture
+        shell: bash
+        run: |
+          mkdir preview
+          cp pluginmaster.json preview/pluginmaster.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          preview = Path("preview")
+          manifest = {
+              "InternalName": "DpcPreviewFixture",
+              "Name": "DPC publisher preview fixture",
+              "Author": "DPC",
+              "RepoUrl": "https://github.com/aetherworkbench/DalamudRepo",
+              "AssemblyVersion": "1.0.0.0",
+              "DalamudApiLevel": 15,
+          }
+          (preview / "DpcPreviewFixture.json").write_text(json.dumps(manifest), encoding="utf-8")
+          (preview / "release-notes.md").write_text("Fixture for verifying the publishing action.\n", encoding="utf-8")
+          with ZipFile(preview / "DpcPreviewFixture.zip", "w") as package:
+              package.write(preview / "DpcPreviewFixture.json", "DpcPreviewFixture.json")
+          PY
+          repo=https://github.com/aetherworkbench/DalamudRepo
+          python3 scripts/update-feed-entry.py --feed-repo-dir preview --mode stable \
+            --manifest preview/DpcPreviewFixture.json --assembly-version 1.0.0.0 --repo-url "$repo" \
+            --download-url "$repo/releases/download/DpcPreviewFixture-v1.0.0/DpcPreviewFixture.zip"
+
+      - name: Upload the publisher preview fixture
+        id: preview
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: publisher-preview-${{ github.run_attempt }}
+          path: preview/
+          if-no-files-found: error
+
+  publisher-preview:
+    needs: feed
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run the shared publishing action in preview mode
+        id: publish
+        uses: ./
+        with:
+          artifact_id: ${{ needs.feed.outputs.artifact_id }}
+          feed_sha: ${{ job.workflow_sha }}
+          internal_name: DpcPreviewFixture
+          channel: stable
+          source_sha: ${{ github.sha }}
+          release_tag: DpcPreviewFixture-v1.0.0
+          assembly_version: '1.0.0.0'
+      - name: Check that the preview produced no public release URL
+        env:
+          RELEASE_URL: ${{ steps.publish.outputs.release_url }}
+        run: test -z "$RELEASE_URL"

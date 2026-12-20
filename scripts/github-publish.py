@@ -270,6 +270,7 @@ def main():
     parser.add_argument("--api-level", required=True, type=int)
     parser.add_argument("--prerelease", action="store_true")
     parser.add_argument("--asset", required=True, action="append", type=Path)
+    parser.add_argument("--check-only", action="store_true", help="Verify staged files without contacting GitHub")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-f0-9]{40}", args.source_sha):
         parser.error("A full approved source SHA is required")
@@ -279,10 +280,6 @@ def main():
         parser.error("Invalid or retired plugin release")
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", args.assembly_version) or args.api_level <= 0:
         parser.error("Invalid assembly version or Dalamud API level")
-    token = os.environ.get("DPC_PUBLISH_TOKEN")
-    if not token:
-        parser.error("DPC_PUBLISH_TOKEN must contain the restricted catalog installation token")
-
     assets = {}
     for asset in args.asset:
         if not SAFE_NAME.fullmatch(asset.name) or asset.name in assets:
@@ -305,6 +302,14 @@ def main():
     before = feed_entries(subprocess.check_output(["git", "-C", str(args.feed_dir), "show", f"HEAD:{FEED_PATH}"]))
     staged = feed_entries((args.feed_dir / FEED_PATH).read_bytes())
     verify_stage(before, staged, args, expected_feed)
+    notes = args.notes.read_text().rstrip()
+    if args.check_only:
+        print(f"Verified staged {args.tag} ({args.assembly_version}) and its feed update")
+        return
+
+    token = os.environ.get("DPC_PUBLISH_TOKEN")
+    if not token:
+        parser.error("DPC_PUBLISH_TOKEN must contain the restricted catalog installation token")
     _, latest = current_feed(token)
     merge_feed(before, staged, latest)
 
@@ -313,7 +318,7 @@ def main():
     if release is None:
         release = api("POST", f"{API}/releases", token, payload={
             "tag_name": args.tag, "target_commitish": "main", "name": args.title,
-            "body": args.notes.read_text().rstrip() + "\n\n" + marker + "\n",
+            "body": notes + "\n\n" + marker + "\n",
             "draft": True, "prerelease": args.prerelease, "make_latest": "false",
         })
     if marker not in (release.get("body") or "") or release["prerelease"] != args.prerelease:

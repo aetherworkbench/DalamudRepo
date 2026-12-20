@@ -10,6 +10,108 @@ Earlier downloads remain in the
 [Forgejo release archive](https://forge.xel-serv.com/dpc/XelsDalamudRepo/releases).
 Register new plugin publishers in [repos.txt](../repos.txt).
 
+## Set up a source repository
+
+Use the [shared build and release workflow](../.github/workflows/plugin-release.yml)
+for plugins that use Conventional Commits to calculate their release version,
+including AetherWire, Tinkerbox, and Twist of Fayte. Add source-specific
+checks as a prerequisite job in the caller workflow. Pin `uses` and
+`automation_ref` to the same reviewed DalamudRepo commit. If the caller uses
+`vars.DPC_TOOLS_SHA` as `automation_ref`, set that variable to the same SHA.
+The caller grants `contents: write` for the source tag and `id-token: write`
+for catalog publication. The build job receives `contents: read`.
+
+```yaml
+jobs:
+  release:
+    permissions:
+      contents: write
+      id-token: write
+    uses: aetherworkbench/DalamudRepo/.github/workflows/plugin-release.yml@<DPC_COMMIT_SHA>
+    with:
+      plugin_project_path: MyPlugin/MyPlugin.csproj
+      internal_name: MyPlugin
+      channel: stable
+      source_sha: ${{ inputs.source_sha }}
+      dry_run: ${{ inputs.dry_run }}
+      automation_ref: <DPC_COMMIT_SHA>
+```
+
+For a source repository with its own build, versioning, or package checks,
+keep those in its prepare job and call the [shared publishing action](../action.yml)
+from a separate job on a GitHub-hosted Ubuntu runner. The prepare job must
+verify the checked-out commit against the approved `source_sha` before building.
+Record `git rev-parse HEAD` from the DPC feed checkout before staging the feed
+update. Upload the prepared directory with `actions/upload-artifact` and pass
+its `artifact-id` output from the prepare job. The action reads that artifact
+from the same workflow run.
+
+Include these files at the artifact root.
+
+- `<InternalName>.zip` with the installable plugin and its embedded manifest.
+- `<InternalName>.json` with the public manifest. Use `DPC` as `Author` and
+  `https://github.com/aetherworkbench/DalamudRepo` as `RepoUrl` in both manifests.
+- `release-notes.md` with the public release notes.
+- `pluginmaster.json` generated against the recorded feed SHA with download
+  URLs under `https://github.com/aetherworkbench/DalamudRepo/releases/download/<release_tag>/`.
+- Any icons, license attachments, or corresponding source archives listed in
+  `additional_assets`, one filename per line. Include their public links in
+  the applicable manifest, feed entry, or release notes.
+
+The examples use `<DPC_COMMIT_SHA>` for the full, reviewed commit in this repository.
+In this example, `prepare` exposes `artifact_id`, `feed_sha`, `release_tag`,
+and `assembly_version` as job outputs. Define `source_sha` and a boolean
+`dry_run` with a default of `true` in the source workflow's `workflow_dispatch`
+inputs. Use `contents: read` in the custom publish job and add `id-token: write`
+for the catalog token. Keep source checkout, build, and tests in `prepare`.
+
+```yaml
+  publish:
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - id: dpc
+        uses: aetherworkbench/DalamudRepo@<DPC_COMMIT_SHA>
+        with:
+          artifact_id: ${{ needs.prepare.outputs.artifact_id }}
+          feed_sha: ${{ needs.prepare.outputs.feed_sha }}
+          internal_name: MyPlugin
+          channel: stable
+          source_sha: ${{ inputs.source_sha }}
+          release_tag: ${{ needs.prepare.outputs.release_tag }}
+          assembly_version: ${{ needs.prepare.outputs.assembly_version }}
+          app_client_id: ${{ vars.DPC_APP_CLIENT_ID }}
+          dry_run: ${{ inputs.dry_run }}
+```
+
+The action defaults to verification only and returns `release_url` after a
+successful public release. To publish, dispatch from `main` and pass the full
+approved source SHA with `dry_run: false`. For stable builds it must be the
+dispatch commit or an ancestor identified by the source tag. The action derives
+the source tag by removing `<InternalName>-` from the catalog release tag.
+Source tag creation belongs to the calling workflow. The shared build and
+release workflow records its source tag after publication.
+
+DoH SkillMaster can use its existing `doh-skillmaster-release` artifact with
+`icon.png` and `DoHSkillMaster-source.zip` as additional assets. xBMR can use
+`xbmr-release` with `BossModReborn` as the internal name,
+`BossModReborn-${{ inputs.source_tag }}` as the catalog tag, and the assembly
+version emitted by its prepare job. Keep their source-specific checks and
+version rules in their source workflows.
+
+Set `DPC_APP_CLIENT_ID` in the approved source repository. The DPC App owner
+registers a workload federation policy for the source repository and caller
+workflow on `main` with the `workflow_dispatch` event. If the policy restricts
+`job_workflow_ref`, use the workflow that owns the publish job. This is the
+source workflow for a direct action call and `plugin-release.yml` for a caller
+using the shared release workflow. The App installation is scoped to
+`aetherworkbench/DalamudRepo` with `Contents: write`. Follow
+[GitHub's workload federation setup](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app).
+
 ## Stage and validate
 
 - Start from the approved release ref and check the existing feed entry and
@@ -44,8 +146,11 @@ accepts an explicit SHA.
 | `dry_run` | Use `true` for the preview. Switch to `false` for the approved release at the same SHA. |
 
 The shared release workflow uploads `release-preview` with the staged assets
-and generated feed. Source workflows can use their own
-artifact names and inputs. Use the xBMR-specific inputs below for its publisher.
+and generated feed. Download it with `gh run download RUN_ID -n release-preview`.
+For a custom prepare job, use its artifact name and the source repository's
+documented dispatch inputs. Use the xBMR-specific inputs below for its publisher.
+Check the tag and install version in the publication run. Testing build numbers
+can advance between preview and publication.
 
 | Channel | Publication and feed changes |
 | --- | --- |
@@ -95,9 +200,9 @@ public feed.
 ## Recover a partial release
 
 - If a run stopped after creating a tag or release, retry with the exact source
-  SHA and version. Keep the original tag and fill only missing release assets.
-  If an existing asset differs from the approved candidate, leave it in place
-  and obtain approval for a new version.
+  SHA and version. A retry can finish an existing draft or its feed update.
+  If a public release is missing an asset or an existing asset differs from
+  the approved candidate, obtain approval for a new version.
 - If the feed changed during publication, inspect the live entry and regenerate
   against a fresh snapshot. Preserve other plugin entries and avoid replaying a
   stale feed file. Recheck the public release and feed after recovery.

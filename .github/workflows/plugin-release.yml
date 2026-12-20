@@ -42,6 +42,10 @@ on:
         default: false
       automation_ref:
         type: string
+    outputs:
+      release_url:
+        description: Verified public release URL, set after publication.
+        value: ${{ jobs.publish.outputs.release_url }}
 
 permissions: {}
 
@@ -55,9 +59,9 @@ jobs:
       tools_sha: ${{ steps.revisions.outputs.tools_sha }}
       feed_sha: ${{ steps.revisions.outputs.feed_sha }}
       publish: ${{ steps.stage.outputs.publish }}
-      api_level: ${{ steps.stage.outputs.api_level }}
       source_tag: ${{ steps.version.outputs.tag }}
       assembly_version: ${{ steps.version.outputs.assembly_version }}
+      artifact_id: ${{ steps.preview.outputs.artifact-id }}
     env:
       CHANNEL: ${{ inputs.channel }}
       INTERNAL_NAME: ${{ inputs.internal_name }}
@@ -211,8 +215,7 @@ jobs:
           fi
           python .xels-repo/scripts/stage-github-package.py --manifest "$manifest" \
             --archive "artifacts/$INTERNAL_NAME.zip" --repo-url "$CATALOG_URL" --icon-url "$icon_url"
-          api="$(jq -er '.DalamudApiLevel | tonumber | select(. > 0 and . == floor)' "$manifest")"
-          printf 'api_level=%s\n' "$api" >> "$GITHUB_OUTPUT"
+          jq -er '.DalamudApiLevel | tonumber | select(. > 0 and . == floor)' "$manifest" >/dev/null
 
           python .xels-repo/scripts/generate-release-notes.py --from-ref "$NOTES_FROM_REF" --output artifacts/release-notes.md --player-facing
           if [[ -n "$FIRST_RELEASE_NOTES" && "$CHANNEL" == stable ]] &&
@@ -248,6 +251,7 @@ jobs:
           git -C feed --no-pager diff -- pluginmaster.json
 
       - name: Save private release preview
+        id: preview
         if: steps.version.outputs.should_release == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
@@ -262,44 +266,21 @@ jobs:
     permissions:
       contents: write
       id-token: write
+    outputs:
+      release_url: ${{ steps.catalog.outputs.release_url }}
     env:
       SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
       TAG: ${{ needs.prepare.outputs.source_tag }}
-      VERSION: ${{ needs.prepare.outputs.assembly_version }}
-      API_LEVEL: ${{ needs.prepare.outputs.api_level }}
-      INTERNAL_NAME: ${{ inputs.internal_name }}
       CHANNEL: ${{ inputs.channel }}
-      INCLUDE_ICON: ${{ inputs.icon_path != '' }}
-      CORRESPONDING_SOURCE: ${{ inputs.corresponding_source }}
     steps:
       - name: Confirm the approved shared tools commit
         env:
           AUTOMATION_REF: ${{ inputs.automation_ref }}
           PREPARED_TOOLS: ${{ needs.prepare.outputs.tools_sha }}
+          PUBLISHER_SHA: ${{ job.workflow_sha }}
         run: |
           [[ "$AUTOMATION_REF" =~ ^[0-9a-f]{40}$ && "$AUTOMATION_REF" == "$PREPARED_TOOLS" ]]
-
-      - name: Checkout exact shared release tools
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          repository: aetherworkbench/DalamudRepo
-          path: tools
-          ref: ${{ inputs.automation_ref }}
-          persist-credentials: false
-
-      - name: Checkout exact feed baseline
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          repository: aetherworkbench/DalamudRepo
-          path: feed
-          ref: ${{ needs.prepare.outputs.feed_sha }}
-          persist-credentials: false
-
-      - name: Retrieve the prepared release
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
-        with:
-          name: release-preview
-          path: artifacts
+          [[ "$PUBLISHER_SHA" =~ ^[0-9a-f]{40}$ ]]
 
       - name: Check the private source tag and approval
         env:
@@ -310,43 +291,45 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-testing\.[0-9]+)?$ ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
           if [[ "$CHANNEL" == stable ]]; then [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]; fi
-          if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"; then
+          if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)"; then
             [[ "$tagged" == "$SOURCE_SHA" ]]
           else
             # Distinguish an unavailable API from an absent tag before publishing.
             gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" | \
               jq -e --arg tag "refs/tags/$TAG" 'all(.[]; .ref != $tag)' >/dev/null
           fi
-          cp artifacts/pluginmaster.json feed/pluginmaster.json
 
-      - name: Request a catalog-scoped installation token
-        id: catalog-token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+      - name: Check out the publisher at this workflow's commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          client-id: ${{ vars.DPC_APP_CLIENT_ID }}
-          owner: aetherworkbench
-          repositories: DalamudRepo
-          permission-contents: write
+          repository: aetherworkbench/DalamudRepo
+          ref: ${{ job.workflow_sha }}
+          path: publisher
+          persist-credentials: false
 
       - name: Publish and verify the catalog release
-        env:
-          DPC_PUBLISH_TOKEN: ${{ steps.catalog-token.outputs.token }}
-        run: |
-          args=(--asset "artifacts/$INTERNAL_NAME.zip" --asset "artifacts/$INTERNAL_NAME.json")
-          if [[ "$INCLUDE_ICON" == true ]]; then args+=(--asset "artifacts/$INTERNAL_NAME-icon.png"); fi
-          if [[ "$CORRESPONDING_SOURCE" == true ]]; then args+=(--asset "artifacts/$INTERNAL_NAME-source.zip"); fi
-          if [[ "$CHANNEL" == testing ]]; then args+=(--prerelease); fi
-          python tools/scripts/github-publish.py --repo aetherworkbench/DalamudRepo \
-            --tag "$INTERNAL_NAME-$TAG" --title "$INTERNAL_NAME $TAG" \
-            --notes artifacts/release-notes.md --source-sha "$SOURCE_SHA" --feed-dir feed \
-            --internal-name "$INTERNAL_NAME" --assembly-version "$VERSION" --api-level "$API_LEVEL" "${args[@]}"
+        id: catalog
+        uses: ./publisher
+        with:
+          artifact_id: ${{ needs.prepare.outputs.artifact_id }}
+          feed_sha: ${{ needs.prepare.outputs.feed_sha }}
+          internal_name: ${{ inputs.internal_name }}
+          channel: ${{ inputs.channel }}
+          source_sha: ${{ needs.prepare.outputs.source_sha }}
+          release_tag: ${{ inputs.internal_name }}-${{ needs.prepare.outputs.source_tag }}
+          assembly_version: ${{ needs.prepare.outputs.assembly_version }}
+          app_client_id: ${{ vars.DPC_APP_CLIENT_ID }}
+          additional_assets: |
+            ${{ inputs.icon_path != '' && format('{0}-icon.png', inputs.internal_name) || '' }}
+            ${{ inputs.corresponding_source && format('{0}-source.zip', inputs.internal_name) || '' }}
+          dry_run: 'false'
 
       - name: Record the successful release on the private source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"; then
+          if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)"; then
             [[ "$tagged" == "$SOURCE_SHA" ]]
           elif ! gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SOURCE_SHA" >/dev/null; then
-            [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$SOURCE_SHA" ]]
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)" == "$SOURCE_SHA" ]]
           fi

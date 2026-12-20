@@ -58,7 +58,9 @@ own documented scope and publication rules.
 ## Dalamud Release Flow
 
 Follow the [Dalamud release runbook](docs/dalamud-release.md) and the source
-repository's release instructions.
+repository's release instructions. Use the shared [release workflow](.github/workflows/plugin-release.yml)
+or the shared [publishing action](action.yml) when a plugin prepares its own
+package. Pin the reviewed DPC commit in the source workflow.
 
 1. Identify the source commit, release ref, version, and any required immutable
    tag. Run the required build, tests, package checks, and supported dry run.
