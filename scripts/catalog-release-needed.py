@@ -18,7 +18,12 @@ def main():
     parser.add_argument("feed", type=Path)
     parser.add_argument("internal_name")
     parser.add_argument("candidate")
+    parser.add_argument("--previous", help="Version in the first parent of the merge")
     args = parser.parse_args()
+    proposed = version(args.candidate)
+    if args.previous is not None and version(args.previous) == proposed:
+        print("false")
+        return
     matches = [
         item["AssemblyVersion"]
         for item in json.loads(args.feed.read_text())
@@ -26,7 +31,6 @@ def main():
     ]
     if len(matches) != 1:
         parser.error("Automatic stable publication requires one existing stable feed entry.")
-    proposed = version(args.candidate)
     current = version(matches[0])
     if proposed < current:
         parser.error("The proposed stable version is older than the live feed version.")

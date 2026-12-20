@@ -168,11 +168,14 @@ jobs:
         id: version
         env:
           RELEASE_TYPE: ${{ inputs.release_type }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           mode=release
+          recovery=()
           if [[ "$CHANNEL" == testing ]]; then mode=testing; fi
+          if [[ "$CHANNEL" == stable && "$DRY_RUN" == false && "$RELEASE_TYPE" == auto ]]; then recovery+=(--resume-stable); fi
           python .xels-repo/scripts/calculate-version.py --mode "$mode" \
-            --release-type "$RELEASE_TYPE" --run-number "$GITHUB_RUN_NUMBER" \
+            --release-type "$RELEASE_TYPE" --run-number "$GITHUB_RUN_NUMBER" "${recovery[@]}" \
             --feed feed/pluginmaster.json --internal-name "$INTERNAL_NAME"
 
       - name: Set up .NET
