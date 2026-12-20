@@ -79,15 +79,27 @@ The examples use `<DPC_COMMIT_SHA>` for the full, reviewed commit in this reposi
 In this example, `prepare` exposes `artifact_id`, `feed_sha`, `release_tag`,
 and `assembly_version` as job outputs. With `id: upload` on the artifact
 upload step, set `artifact_id: ${{ steps.upload.outputs.artifact-id }}` in
-`jobs.prepare.outputs`. Define `source_sha` and a boolean
-`dry_run` with a default of `true` in the source workflow's `workflow_dispatch`
-inputs. Use `contents: read` in the custom publish job and add `id-token: write`
-for the catalog token. Keep source checkout, build, and tests in `prepare`.
+`jobs.prepare.outputs`. Subscribe to `pull_request` with `types: [closed]`
+and `branches: [main]` for automatic publication. Define a required
+`source_sha` and a boolean `dry_run` with a default of `true` in the workflow's
+`workflow_dispatch` inputs. Use `merge_commit_sha` in `prepare` for a merged PR
+and `inputs.source_sha` for a manual dispatch. The prepare job should emit
+a release tag for a merged PR only when the repository's version rules call
+for a release. Use `contents: read` in the custom publish job and add
+`id-token: write` for the catalog token. Keep source checkout, build, and
+tests in `prepare`.
 
 ```yaml
   publish:
     needs: prepare
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      needs.prepare.outputs.release_tag != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'main' &&
+      vars.DPC_AUTOMATIC_STABLE == 'true'))
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -100,12 +112,12 @@ for the catalog token. Keep source checkout, build, and tests in `prepare`.
           feed_sha: ${{ needs.prepare.outputs.feed_sha }}
           internal_name: MyPlugin
           channel: stable
-          source_sha: ${{ inputs.source_sha }}
+          source_sha: ${{ github.event.pull_request.merge_commit_sha || inputs.source_sha }}
           release_tag: ${{ needs.prepare.outputs.release_tag }}
           assembly_version: ${{ needs.prepare.outputs.assembly_version }}
           app_client_id: ${{ vars.DPC_APP_CLIENT_ID }}
           automatic_stable: ${{ vars.DPC_AUTOMATIC_STABLE || 'false' }}
-          dry_run: ${{ inputs.dry_run }}
+          dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 ```
 
 The action defaults to verification only. It returns `release_url` for the
@@ -229,9 +241,13 @@ public feed.
   source SHA and version. A retry can finish an existing draft or catalog PR.
   If a public release is missing an asset or an existing asset differs from
   the approved candidate, obtain approval for a new version.
-- If the feed changed during publication, inspect the live entry and regenerate
-  against a fresh snapshot. Preserve other plugin entries and avoid replaying a
-  stale feed file. Recheck the public release and feed after recovery.
+- If a generated catalog PR falls behind `main` and its staged artifact is
+  still available, rerun the `publish` job from the original source workflow
+  run. The publisher verifies the same immutable assets and refreshes the
+  existing PR against the current catalog. The new head requires fresh Proval
+  approval and CI. If the same plugin's live entry changed, inspect it and
+  restage the approved source SHA and version against a fresh snapshot.
+  Recheck the public release and feed after recovery.
 
 ## Tinkerbox identity change
 
