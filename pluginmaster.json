@@ -64,6 +64,36 @@
   },
   {
     "Author": "DPC",
+    "Name": "Tinkerbox",
+    "InternalName": "Tinkerbox",
+    "AssemblyVersion": "1.0.1.0",
+    "Description": "A modular Dalamud tweak hub for opt-in interface and utility fixes.",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "LoadPriority": 0,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "Punchline": "Opt-in interface and utility tweaks for Final Fantasy XIV.",
+    "AcceptsFeedback": true,
+    "DownloadCount": 0,
+    "LastUpdate": 1797789042,
+    "DownloadLinkInstall": "https://github.com/aetherworkbench/DalamudRepo/releases/download/Tinkerbox-v1.0.1/Tinkerbox.zip",
+    "DownloadLinkUpdate": "https://github.com/aetherworkbench/DalamudRepo/releases/download/Tinkerbox-v1.0.1/Tinkerbox.zip",
+    "DownloadLinkTesting": "",
+    "RepoUrl": "https://github.com/aetherworkbench/DalamudRepo",
+    "IconUrl": "https://github.com/aetherworkbench/DalamudRepo/releases/download/Tinkerbox-v1.0.1/Tinkerbox-icon.png",
+    "Tags": [
+      "tweaks",
+      "qol",
+      "utility"
+    ],
+    "MinimumDalamudVersion": "15.0.0.0"
+  },
+  {
+    "Author": "DPC",
     "Name": "Twist of Fayte",
     "InternalName": "TwistOfFayte",
     "AssemblyVersion": "3.16.0.0",
@@ -88,34 +118,5 @@
     "Tags": [
       "Fate"
     ]
-  },
-  {
-    "Author": "DPC",
-    "Name": "Tweaks",
-    "InternalName": "XelsTweaks",
-    "AssemblyVersion": "0.20.3.0",
-    "Description": "A modular Dalamud tweak hub for opt-in interface and utility fixes.",
-    "ApplicableVersion": "any",
-    "DalamudApiLevel": 15,
-    "LoadRequiredState": 0,
-    "LoadSync": false,
-    "CanUnloadAsync": false,
-    "LoadPriority": 0,
-    "IsHide": false,
-    "IsTestingExclusive": false,
-    "Punchline": "For when staring at frustrations angrily doesn't resolve them!",
-    "AcceptsFeedback": true,
-    "DownloadCount": 0,
-    "LastUpdate": 1793786137,
-    "DownloadLinkInstall": "https://forge.xel-serv.com/xelsplugins/XelsDalamudRepo/releases/download/XelsTweaks-v0.20.3/XelsTweaks.zip",
-    "DownloadLinkUpdate": "https://forge.xel-serv.com/xelsplugins/XelsDalamudRepo/releases/download/XelsTweaks-v0.20.3/XelsTweaks.zip",
-    "RepoUrl": "https://github.com/aetherworkbench/DalamudRepo",
-    "IconUrl": "https://forge.xel-serv.com/xelsplugins/XelsDalamudRepo/releases/download/plugin-assets-v1/logo.png",
-    "Tags": [
-      "tweaks",
-      "qol",
-      "utility"
-    ],
-    "MinimumDalamudVersion": "15.0.0.0"
   }
 ]
