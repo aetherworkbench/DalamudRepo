@@ -1,0 +1,6 @@
+# Feed entries are updated transactionally by plugin release workflows.
+# Registered plugin publishers:
+# DoH SkillMaster
+# Twist of Fayte
+# Tweaks
+# xBMR (Publish xBMR Stable workflow)

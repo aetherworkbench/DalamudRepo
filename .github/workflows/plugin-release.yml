@@ -1,0 +1,344 @@
+name: Prepare and publish a plugin
+
+on:
+  workflow_call:
+    inputs:
+      plugin_project_path:
+        required: true
+        type: string
+      internal_name:
+        required: true
+        type: string
+      channel:
+        required: true
+        type: string
+      source_sha:
+        type: string
+      source_ref:
+        type: string
+      dry_run:
+        type: boolean
+        default: true
+      release_type:
+        type: string
+        default: auto
+      dotnet_version:
+        type: string
+        default: 10.0.x
+      build_configuration:
+        type: string
+        default: Release
+      commit_validation_base:
+        type: string
+      icon_path:
+        type: string
+      first_release_notes_path:
+        type: string
+      corresponding_source:
+        type: boolean
+        default: false
+      automation_ref:
+        type: string
+
+permissions: {}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    outputs:
+      source_sha: ${{ steps.revisions.outputs.source_sha }}
+      tools_sha: ${{ steps.revisions.outputs.tools_sha }}
+      feed_sha: ${{ steps.revisions.outputs.feed_sha }}
+      publish: ${{ steps.stage.outputs.publish }}
+      api_level: ${{ steps.stage.outputs.api_level }}
+      source_tag: ${{ steps.version.outputs.tag }}
+      assembly_version: ${{ steps.version.outputs.assembly_version }}
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      INTERNAL_NAME: ${{ inputs.internal_name }}
+      PLUGIN_PROJECT: ${{ inputs.plugin_project_path }}
+      BUILD_CONFIGURATION: ${{ inputs.build_configuration }}
+      CATALOG_URL: https://github.com/aetherworkbench/DalamudRepo
+      DALAMUD_HOME: /tmp/dalamud
+      DOTNET_SYSTEM_NET_DISABLEIPV6: '1'
+    steps:
+      - name: Check release selection
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          APPROVED_SHA: ${{ inputs.source_sha }}
+          REQUESTED_REF: ${{ inputs.source_ref }}
+          AUTOMATION_REF: ${{ inputs.automation_ref }}
+        run: |
+          [[ "$CHANNEL" == stable || "$CHANNEL" == testing ]]
+          [[ "$BUILD_CONFIGURATION" == Release || "$BUILD_CONFIGURATION" == Debug ]]
+          [[ "$INTERNAL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+          if [[ -n "$APPROVED_SHA" && ! "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Enter a complete source commit SHA.' >&2
+            exit 1
+          fi
+          if [[ -n "$AUTOMATION_REF" && ! "$AUTOMATION_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'The shared release tools reference must be a complete commit SHA.' >&2
+            exit 1
+          fi
+          if [[ "$DRY_RUN" == false ]]; then
+            if [[ -z "$AUTOMATION_REF" ]]; then
+              echo 'Set DPC_TOOLS_SHA to the audited shared tools commit before publishing.' >&2
+              exit 1
+            fi
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main || -z "$APPROVED_SHA" ]]; then
+              echo 'Publication requires a manual dispatch from main with an approved source SHA.' >&2
+              exit 1
+            fi
+            if [[ "$CHANNEL" == stable && "$APPROVED_SHA" != "$GITHUB_SHA" ]]; then
+              echo 'The approved stable release SHA must match the dispatch commit on main.' >&2
+              exit 1
+            fi
+          fi
+          if [[ "$CHANNEL" == stable && -n "$REQUESTED_REF" ]]; then
+            echo 'Stable releases use the dispatch commit on main.' >&2
+            exit 1
+          fi
+
+      - name: Checkout selected plugin source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.source_ref || inputs.source_sha || github.sha }}
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout shared release tools
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: aetherworkbench/DalamudRepo
+          path: .xels-repo
+          ref: ${{ inputs.automation_ref || 'main' }}
+          persist-credentials: false
+
+      - name: Checkout current public feed
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: aetherworkbench/DalamudRepo
+          path: feed
+          ref: main
+          persist-credentials: false
+
+      - name: Record exact source, automation, and feed revisions
+        id: revisions
+        env:
+          APPROVED_SHA: ${{ inputs.source_sha }}
+          VALIDATION_BASE: ${{ inputs.commit_validation_base }}
+        run: |
+          source_sha="$(git rev-parse HEAD)"
+          if [[ -n "$APPROVED_SHA" && "$source_sha" != "$APPROVED_SHA" ]]; then
+            echo 'The selected source does not match the approved source SHA.' >&2
+            exit 1
+          fi
+          if [[ -n "$VALIDATION_BASE" ]]; then
+            git merge-base --is-ancestor "$VALIDATION_BASE" HEAD
+            python .xels-repo/scripts/validate-commit-messages.py --range "$VALIDATION_BASE..HEAD"
+          fi
+          printf 'source_sha=%s\ntools_sha=%s\nfeed_sha=%s\n' \
+            "$source_sha" "$(git -C .xels-repo rev-parse HEAD)" "$(git -C feed rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Calculate the release version
+        id: version
+        env:
+          RELEASE_TYPE: ${{ inputs.release_type }}
+        run: |
+          mode=release
+          if [[ "$CHANNEL" == testing ]]; then mode=testing; fi
+          python .xels-repo/scripts/calculate-version.py --mode "$mode" \
+            --release-type "$RELEASE_TYPE" --run-number "$GITHUB_RUN_NUMBER" \
+            --feed feed/pluginmaster.json --internal-name "$INTERNAL_NAME"
+
+      - name: Set up .NET
+        if: steps.version.outputs.should_release == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: ${{ inputs.dotnet_version }}
+
+      - name: Download Dalamud and prepare dependencies
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          mkdir -p "$DALAMUD_HOME"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+            https://goatcorp.github.io/dalamud-distrib/latest.zip -o "$RUNNER_TEMP/dalamud.zip"
+          unzip -q "$RUNNER_TEMP/dalamud.zip" -d "$DALAMUD_HOME"
+          if grep -q 'ECommons' "$PLUGIN_PROJECT"; then
+            git clone --depth 1 https://github.com/NightmareXIV/ECommons.git external/ECommons
+          fi
+          dotnet restore "$PLUGIN_PROJECT" -p:Configuration="$BUILD_CONFIGURATION" -p:EnableWindowsTargeting=true
+
+      - name: Build and verify the release package
+        if: steps.version.outputs.should_release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.assembly_version }}
+        run: |
+          dotnet build "$PLUGIN_PROJECT" -c "$BUILD_CONFIGURATION" --no-restore \
+            -p:EnableWindowsTargeting=true -p:GenerateRepositoryUrlAttribute=false \
+            -p:Version="$VERSION" -p:AssemblyVersion="$VERSION" -p:FileVersion="$VERSION" -p:InformationalVersion="$VERSION"
+          python .xels-repo/scripts/package-plugin.py --project "$PLUGIN_PROJECT" \
+            --configuration "$BUILD_CONFIGURATION" --internal-name "$INTERNAL_NAME" \
+            --version "$VERSION" --output-dir artifacts --no-build
+
+      - name: Stage assets and the feed preview
+        id: stage
+        if: steps.version.outputs.should_release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.assembly_version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NOTES_FROM_REF: ${{ steps.version.outputs.notes_from_ref }}
+          FIRST_RELEASE_NOTES: ${{ inputs.first_release_notes_path }}
+          ICON_PATH: ${{ inputs.icon_path }}
+          CORRESPONDING_SOURCE: ${{ inputs.corresponding_source }}
+          TOOLS_SHA: ${{ steps.revisions.outputs.tools_sha }}
+        run: |
+          download="$CATALOG_URL/releases/download/$INTERNAL_NAME-$TAG"
+          manifest="artifacts/$INTERNAL_NAME.json"
+          icon_url=''
+          if [[ -n "$ICON_PATH" ]]; then
+            git ls-files --error-unmatch -- "$ICON_PATH"
+            [[ "$(od -An -tx1 -N8 "$ICON_PATH" | tr -d ' \n')" == 89504e470d0a1a0a ]]
+            cp -- "$ICON_PATH" "artifacts/$INTERNAL_NAME-icon.png"
+            icon_url="$download/$INTERNAL_NAME-icon.png"
+          fi
+          python .xels-repo/scripts/stage-github-package.py --manifest "$manifest" \
+            --archive "artifacts/$INTERNAL_NAME.zip" --repo-url "$CATALOG_URL" --icon-url "$icon_url"
+          api="$(jq -er '.DalamudApiLevel | tonumber | select(. > 0 and . == floor)' "$manifest")"
+          printf 'api_level=%s\n' "$api" >> "$GITHUB_OUTPUT"
+
+          python .xels-repo/scripts/generate-release-notes.py --from-ref "$NOTES_FROM_REF" --output artifacts/release-notes.md --player-facing
+          if [[ -n "$FIRST_RELEASE_NOTES" && "$CHANNEL" == stable ]] &&
+              ! jq -e --arg name "$INTERNAL_NAME" 'any(.[]; .InternalName == $name)' feed/pluginmaster.json >/dev/null; then
+            printf '\n' >> artifacts/release-notes.md
+            git show "HEAD:$FIRST_RELEASE_NOTES" >> artifacts/release-notes.md
+          fi
+          if [[ "$CORRESPONDING_SOURCE" == true ]]; then
+            python scripts/package-source.py --automation-revision "$TOOLS_SHA" --output "artifacts/$INTERNAL_NAME-source.zip"
+            printf '\n[Corresponding source](%s/%s-source.zip)\n' "$download" "$INTERNAL_NAME" >> artifacts/release-notes.md
+          fi
+
+          options=()
+          if [[ "$CHANNEL" == stable ]]; then options+=(--clear-testing); fi
+          python .xels-repo/scripts/update-feed-entry.py --feed-repo-dir feed --mode "$CHANNEL" \
+            --manifest "$manifest" --download-url "$download/$INTERNAL_NAME.zip" --assembly-version "$VERSION" \
+            --repo-url "$CATALOG_URL" --dpc-repo-url "$CATALOG_URL" "${options[@]}"
+          python .xels-repo/scripts/validate-feed.py --feed feed/pluginmaster.json \
+            --allowed-host forge.xel-serv.com --allowed-host github.com
+          cp feed/pluginmaster.json artifacts/pluginmaster.json
+          field=DownloadLinkInstall
+          if [[ "$CHANNEL" == testing ]]; then field=DownloadLinkTesting; fi
+          if jq -e --arg name "$INTERNAL_NAME" --arg field "$field" --arg url "$download/$INTERNAL_NAME.zip" \
+              'any(.[]; .InternalName == $name and .[$field] == $url)' artifacts/pluginmaster.json >/dev/null; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'No release was staged. Testing requires an existing stable feed entry.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          git -C feed --no-pager diff -- pluginmaster.json
+
+      - name: Save private release preview
+        if: steps.version.outputs.should_release == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: release-preview
+          path: artifacts/
+          if-no-files-found: error
+
+  publish:
+    if: inputs.dry_run == false && needs.prepare.outputs.publish == 'true'
+    needs: prepare
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+      TAG: ${{ needs.prepare.outputs.source_tag }}
+      VERSION: ${{ needs.prepare.outputs.assembly_version }}
+      API_LEVEL: ${{ needs.prepare.outputs.api_level }}
+      INTERNAL_NAME: ${{ inputs.internal_name }}
+      CHANNEL: ${{ inputs.channel }}
+      INCLUDE_ICON: ${{ inputs.icon_path != '' }}
+      CORRESPONDING_SOURCE: ${{ inputs.corresponding_source }}
+    steps:
+      - name: Confirm the approved shared tools commit
+        env:
+          AUTOMATION_REF: ${{ inputs.automation_ref }}
+          PREPARED_TOOLS: ${{ needs.prepare.outputs.tools_sha }}
+        run: |
+          [[ "$AUTOMATION_REF" =~ ^[0-9a-f]{40}$ && "$AUTOMATION_REF" == "$PREPARED_TOOLS" ]]
+
+      - name: Checkout exact shared release tools
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: aetherworkbench/DalamudRepo
+          path: tools
+          ref: ${{ inputs.automation_ref }}
+          persist-credentials: false
+
+      - name: Checkout exact feed baseline
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: aetherworkbench/DalamudRepo
+          path: feed
+          ref: ${{ needs.prepare.outputs.feed_sha }}
+          persist-credentials: false
+
+      - name: Retrieve the prepared release
+        uses: actions/download-artifact@018cc2cf5baa6db3ec5f8a56943fffe632ef53
+        with:
+          name: release-preview
+          path: artifacts
+
+      - name: Check the private source tag and approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_SHA: ${{ inputs.source_sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA" == "$APPROVED_SHA" ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-testing\.[0-9]+)?$ ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+          if [[ "$CHANNEL" == stable ]]; then [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]; fi
+          if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"; then
+            [[ "$tagged" == "$SOURCE_SHA" ]]
+          else
+            # Distinguish an unavailable API from an absent tag before publishing.
+            gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" | \
+              jq -e --arg tag "refs/tags/$TAG" 'all(.[]; .ref != $tag)' >/dev/null
+          fi
+          cp artifacts/pluginmaster.json feed/pluginmaster.json
+
+      - name: Request a catalog-scoped installation token
+        id: catalog-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ vars.DPC_APP_CLIENT_ID }}
+          owner: aetherworkbench
+          repositories: DalamudRepo
+          permission-contents: write
+
+      - name: Publish and verify the catalog release
+        env:
+          DPC_PUBLISH_TOKEN: ${{ steps.catalog-token.outputs.token }}
+        run: |
+          args=(--asset "artifacts/$INTERNAL_NAME.zip" --asset "artifacts/$INTERNAL_NAME.json")
+          if [[ "$INCLUDE_ICON" == true ]]; then args+=(--asset "artifacts/$INTERNAL_NAME-icon.png"); fi
+          if [[ "$CORRESPONDING_SOURCE" == true ]]; then args+=(--asset "artifacts/$INTERNAL_NAME-source.zip"); fi
+          if [[ "$CHANNEL" == testing ]]; then args+=(--prerelease); fi
+          python tools/scripts/github-publish.py --repo aetherworkbench/DalamudRepo \
+            --tag "$INTERNAL_NAME-$TAG" --title "$INTERNAL_NAME $TAG" \
+            --notes artifacts/release-notes.md --source-sha "$SOURCE_SHA" --feed-dir feed \
+            --internal-name "$INTERNAL_NAME" --assembly-version "$VERSION" --api-level "$API_LEVEL" "${args[@]}"
+
+      - name: Record the successful release on the private source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if tagged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"; then
+            [[ "$tagged" == "$SOURCE_SHA" ]]
+          elif ! gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SOURCE_SHA" >/dev/null; then
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$SOURCE_SHA" ]]
+          fi

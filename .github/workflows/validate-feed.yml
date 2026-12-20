@@ -1,0 +1,22 @@
+name: Validate the public plugin feed
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pluginmaster.json
+      - scripts/validate-feed.py
+      - .github/workflows/validate-feed.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  feed:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: python scripts/validate-feed.py --allowed-host forge.xel-serv.com --allowed-host github.com

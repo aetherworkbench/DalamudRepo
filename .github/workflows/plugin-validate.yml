@@ -1,0 +1,190 @@
+name: Plugin Validate
+
+on:
+  workflow_call:
+    inputs:
+      plugin_project_path:
+        required: true
+        type: string
+      dotnet_version:
+        required: true
+        type: string
+      internal_name:
+        required: false
+        type: string
+        default: ""
+      dalamud_distribution:
+        required: false
+        type: string
+        default: stable
+      automation_ref:
+        required: false
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: inputs.plugin_project_path != ''
+    runs-on: ubuntu-22.04
+    env:
+      DALAMUD_HOME: /tmp/dalamud
+      DOTNET_SYSTEM_NET_DISABLEIPV6: "1"
+      PROJECT: ${{ inputs.plugin_project_path }}
+      INTERNAL_NAME: ${{ inputs.internal_name }}
+    steps:
+      - name: Checkout plugin
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout feed automation
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: aetherworkbench/DalamudRepo
+          ref: ${{ inputs.automation_ref }}
+          path: .xels-repo
+          persist-credentials: false
+
+      - name: Validate pushed commit messages
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          if [ -z "$BEFORE" ] || [[ "$BEFORE" =~ ^0+$ ]]; then
+            # The migration imports the full source history on the initial push.
+            if git rev-parse --verify --quiet 'HEAD^' >/dev/null; then
+              python .xels-repo/scripts/validate-commit-messages.py --range 'HEAD^..HEAD'
+            else
+              python .xels-repo/scripts/validate-commit-messages.py
+            fi
+          elif git rev-parse --verify --quiet "${BEFORE}^{commit}" >/dev/null; then
+            python .xels-repo/scripts/validate-commit-messages.py --range "${BEFORE}..HEAD"
+          elif git rev-parse --verify --quiet "HEAD^" >/dev/null; then
+            echo "::warning::Push before commit $BEFORE is unavailable in this checkout; validating the HEAD commit only."
+            python .xels-repo/scripts/validate-commit-messages.py --range "HEAD^..HEAD"
+          else
+            echo "::warning::Push before commit $BEFORE is unavailable in this checkout; validating all reachable commits from HEAD."
+            python .xels-repo/scripts/validate-commit-messages.py
+          fi
+
+      - name: Detect ECommons reference
+        id: ecommons
+        shell: bash
+        run: |
+          if grep -q "ECommons" "$PROJECT"; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout ECommons
+        if: steps.ecommons.outputs.needed == 'true'
+        run: git clone --depth 1 https://github.com/NightmareXIV/ECommons.git external/ECommons
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: ${{ inputs.dotnet_version }}
+
+      - name: Verify runner toolchain
+        shell: bash
+        run: |
+          bash --version
+          git --version
+          python --version
+          node --version
+          curl --version
+          unzip -v
+          dotnet --version
+          dotnet --list-sdks | grep -Eq '^10\.'
+
+      - name: Download Dalamud
+        shell: bash
+        env:
+          DALAMUD_DISTRIBUTION: ${{ inputs.dalamud_distribution }}
+        run: |
+          mkdir -p "$DALAMUD_HOME"
+          case "$DALAMUD_DISTRIBUTION" in
+            stable)
+              dalamud_url="https://goatcorp.github.io/dalamud-distrib/latest.zip"
+              ;;
+            stg|staging)
+              dalamud_url="https://goatcorp.github.io/dalamud-distrib/stg/latest.zip"
+              ;;
+            canary)
+              dalamud_url="https://goatcorp.github.io/dalamud-distrib/canary/latest.zip"
+              ;;
+            http://*|https://*)
+              dalamud_url="$DALAMUD_DISTRIBUTION"
+              ;;
+            *)
+              echo "Unsupported Dalamud distribution: $DALAMUD_DISTRIBUTION"
+              echo "Use stable, stg, canary, or a direct latest.zip URL."
+              exit 1
+              ;;
+          esac
+          curl -4fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 300 "$dalamud_url" -o /tmp/dalamud.zip
+          unzip -q -o /tmp/dalamud.zip -d "$DALAMUD_HOME"
+
+      - name: Restore
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if dotnet restore "$PROJECT" -p:EnableWindowsTargeting=true; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 10
+          done
+
+      - name: Build Debug
+        run: dotnet build "$PROJECT" -c Debug -p:EnableWindowsTargeting=true --no-restore
+
+      - name: Restore Release dependencies
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if dotnet restore "$PROJECT" -p:Configuration=Release -p:EnableWindowsTargeting=true; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 10
+          done
+
+      - name: Build Release
+        run: dotnet build "$PROJECT" -c Release -p:EnableWindowsTargeting=true --no-restore
+
+      - name: Run test projects when available
+        shell: bash
+        run: |
+          mapfile -t tests < <(find . -name '*Tests.csproj' -not -path '*/bin/*' -not -path '*/obj/*' | sort)
+          if [ "${#tests[@]}" -eq 0 ]; then
+            echo "No test projects found."
+            exit 0
+          fi
+
+          for test_project in "${tests[@]}"; do
+            if grep -q "Microsoft.NET.Test.Sdk" "$test_project"; then
+              dotnet test "$test_project" -c Release -p:EnableWindowsTargeting=true --no-restore
+            else
+              echo "Skipping custom non-dotnet-test harness: $test_project"
+            fi
+          done
+
+      - name: Verify package output
+        run: |
+          python .xels-repo/scripts/package-plugin.py \
+            --project "$PROJECT" \
+            --configuration Release \
+            --internal-name "$INTERNAL_NAME" \
+            --no-build
