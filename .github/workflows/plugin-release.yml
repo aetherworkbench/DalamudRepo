@@ -34,6 +34,9 @@ on:
         type: string
       first_release_notes_path:
         type: string
+      first_release_notes_only:
+        type: boolean
+        default: false
       corresponding_source:
         type: boolean
         default: false
@@ -192,6 +195,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           NOTES_FROM_REF: ${{ steps.version.outputs.notes_from_ref }}
           FIRST_RELEASE_NOTES: ${{ inputs.first_release_notes_path }}
+          FIRST_RELEASE_NOTES_ONLY: ${{ inputs.first_release_notes_only }}
           ICON_PATH: ${{ inputs.icon_path }}
           CORRESPONDING_SOURCE: ${{ inputs.corresponding_source }}
           TOOLS_SHA: ${{ steps.revisions.outputs.tools_sha }}
@@ -213,7 +217,11 @@ jobs:
           python .xels-repo/scripts/generate-release-notes.py --from-ref "$NOTES_FROM_REF" --output artifacts/release-notes.md --player-facing
           if [[ -n "$FIRST_RELEASE_NOTES" && "$CHANNEL" == stable ]] &&
               ! jq -e --arg name "$INTERNAL_NAME" 'any(.[]; .InternalName == $name)' feed/pluginmaster.json >/dev/null; then
-            printf '\n' >> artifacts/release-notes.md
+            if [[ "$FIRST_RELEASE_NOTES_ONLY" == true ]]; then
+              : > artifacts/release-notes.md
+            else
+              printf '\n' >> artifacts/release-notes.md
+            fi
             git show "HEAD:$FIRST_RELEASE_NOTES" >> artifacts/release-notes.md
           fi
           if [[ "$CORRESPONDING_SOURCE" == true ]]; then

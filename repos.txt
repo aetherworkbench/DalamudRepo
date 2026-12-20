@@ -1,5 +1,6 @@
 # Feed entries are updated transactionally by plugin release workflows.
 # Registered plugin publishers:
+# AetherWire
 # DoH SkillMaster
 # Twist of Fayte
 # Tinkerbox (formerly Tweaks)

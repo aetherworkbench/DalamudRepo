@@ -57,6 +57,11 @@ releases. Put full release notes on the release or prerelease page. Keep them
 out of the feed changelog fields. Leave historical tags and assets in place and
 keep `pr-*` tags out of feed generation.
 
+For a plugin's first stable listing, set `first_release_notes_path` to append
+maintainer-written notes. Set `first_release_notes_only` as well when the first
+public release needs a description of its current capabilities and setup.
+Later releases generate notes from commits since the previous release.
+
 ## Update and verify the feed
 
 Generate `pluginmaster.json` with [the feed updater](../scripts/update-feed-entry.py).
