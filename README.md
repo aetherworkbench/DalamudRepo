@@ -16,20 +16,21 @@ The installer URL serves the catalog from GitHub. You can keep an existing DPC r
 
 ## Plugins
 
-These plugins are available in `/xlplugins`. See current versions in the [installer feed](pluginmaster.json).
+Search by the name in the **Dalamud listing** column. See current versions in the [installer feed](pluginmaster.json).
 
-| Plugin | What it does | Command |
-| --- | --- | --- |
-| Twist of Fayte | Automates cooperative FATE farming and includes gemstone shopping. Requires Lifestream for teleports and vnavmesh for navigation. Uses TextAdvance for FATE NPC dialogue. | `/tof` |
-| xBMR | A BossMod Reborn fork with boss radar, mechanic hints, replay tools, cooldown planning, and optional combat assistance. Install one BossMod variant at a time. | `/bmr` |
-| Tweaks | Opt-in interface and utility tweaks, including Wayfarer travel menus, Armoury Cleanup, and cutscene controls. | `/xt` |
+| Plugin | Dalamud listing | Command | What it does |
+| --- | --- | --- | --- |
+| Twist of Fayte | Twist of Fayte | `/tof` | Automates cooperative FATE farming and includes gemstone shopping. Requires Lifestream for teleports and vnavmesh for navigation. Uses TextAdvance for FATE NPC dialogue. |
+| xBMR | xBMR | `/bmr` | A BossMod Reborn fork with boss radar, mechanic hints, replay tools, cooldown planning, and optional combat assistance. Install one BossMod variant at a time. |
+| Tinkerbox | Tweaks | `/xt` | Opt-in interface and utility tweaks, including Wayfarer travel menus, Armoury Cleanup, and cutscene controls. |
+
+Tinkerbox is the new name for Tweaks. When **Tinkerbox** appears in `/xlplugins`, disable **Tweaks** before installing Tinkerbox. Open `/tinkerbox` and choose **Import previous settings** to carry over your settings, enabled tweaks, and saved HUD layout profiles.
 
 XCAI combat assistance is now part of xBMR. Open its **Automovement** settings with `/bmrai`. If you have standalone XCAI installed, xBMR removes it when safe and out of combat and preserves your settings and recordings.
 
-## Upcoming plugins
+## DoH SkillMaster
 
-- **DoH SkillMaster** (`/dohsm`) plans crafting, gathering, and sales using recent market data, material costs, and your inventory. It will appear after its first stable DPC release.
-- **Tinkerbox** (`/tinkerbox`) will replace Tweaks in the installer with its first stable release. Use **Tweaks** (`/xt`) until then.
+DoH SkillMaster (`/dohsm`) plans crafting, gathering, and sales using recent market data, material costs, and your inventory. It will appear after its first stable DPC release.
 
 ## Releases and testing
 

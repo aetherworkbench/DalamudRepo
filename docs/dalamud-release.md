@@ -100,11 +100,13 @@ public feed.
 
 ## Tinkerbox identity change
 
-Keep `XelsTweaks` listed until Tinkerbox's approved stable assets are public and
-verified. The first stable Tinkerbox publication adds `Tinkerbox` and removes
-`XelsTweaks` in the same generated feed update. Testing publication starts
-after that stable listing exists. Preserve historical Tweaks attachments and
-download URLs.
+Tinkerbox is the new name for the Tweaks project. Keep the existing `XelsTweaks`
+entry displayed as **Tweaks** until the approved stable assets for the renamed
+build are public and verified. That publication adds `Tinkerbox` and removes
+`XelsTweaks` in the same generated feed update. Update the existing plugin row
+in [README.md](../README.md) to show **Tinkerbox** as the installer name and
+`/tinkerbox` as the command. Testing publication starts after the stable listing
+exists. Preserve historical Tweaks attachments and download URLs.
 
 ## xBMR publication and the XCAI retirement
 
