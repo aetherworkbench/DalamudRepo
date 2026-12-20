@@ -4,7 +4,8 @@ Follow the [shared release rules](../AGENTS.md#dalamud-release-flow) and the
 source repository's `AGENTS.md` for its build, tests, versioning, and workflow
 inputs. Use `aetherworkbench/DalamudRepo` for GitHub Actions, checkouts, and
 catalog writes. The [installer feed](https://raw.githubusercontent.com/aetherworkbench/DalamudRepo/main/pluginmaster.json)
-is served directly from GitHub `main`. Publish new packages to
+is served directly from GitHub `main`. The previous DPC installer URL serves
+the same catalog. Publish new packages to
 [GitHub Releases](https://github.com/aetherworkbench/DalamudRepo/releases).
 Earlier downloads remain in the
 [Forgejo release archive](https://forge.xel-serv.com/dpc/XelsDalamudRepo/releases).

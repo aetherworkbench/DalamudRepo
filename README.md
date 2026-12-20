@@ -12,7 +12,7 @@ DPC is a shared custom Dalamud plugin repository for Final Fantasy XIV.
 https://raw.githubusercontent.com/aetherworkbench/DalamudRepo/main/pluginmaster.json
 ```
 
-Keep one DPC repository entry in Dalamud.
+The previous DPC feed URL still works. Keep one DPC repository entry in Dalamud.
 
 ## Plugins
 
