@@ -60,7 +60,9 @@ Include these files at the artifact root.
 
 The examples use `<DPC_COMMIT_SHA>` for the full, reviewed commit in this repository.
 In this example, `prepare` exposes `artifact_id`, `feed_sha`, `release_tag`,
-and `assembly_version` as job outputs. Define `source_sha` and a boolean
+and `assembly_version` as job outputs. With `id: upload` on the artifact
+upload step, set `artifact_id: ${{ steps.upload.outputs.artifact-id }}` in
+`jobs.prepare.outputs`. Define `source_sha` and a boolean
 `dry_run` with a default of `true` in the source workflow's `workflow_dispatch`
 inputs. Use `contents: read` in the custom publish job and add `id-token: write`
 for the catalog token. Keep source checkout, build, and tests in `prepare`.
@@ -108,7 +110,9 @@ registers a workload federation policy for the source repository and caller
 workflow on `main` with the `workflow_dispatch` event. If the policy restricts
 `job_workflow_ref`, use the workflow that owns the publish job. This is the
 source workflow for a direct action call and `plugin-release.yml` for a caller
-using the shared release workflow. The App installation is scoped to
+using the shared release workflow. Match the complete ref in the claim,
+including the workflow SHA or branch suffix. Check that claim when moving a
+caller from `@main` to a SHA pin. The App installation is scoped to
 `aetherworkbench/DalamudRepo` with `Contents: write`. Follow
 [GitHub's workload federation setup](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app).
 
