@@ -96,7 +96,7 @@
     "Author": "DPC",
     "Name": "Twist of Fayte",
     "InternalName": "TwistOfFayte",
-    "AssemblyVersion": "3.16.1.0",
+    "AssemblyVersion": "3.16.2.0",
     "Description": "Cooperative FATE automation with gemstone shopping. Requires Lifestream for teleports and vnavmesh for navigation. Uses TextAdvance for FATE NPC dialogue.",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
@@ -109,12 +109,12 @@
     "Punchline": "You met with a terrible Fate. Haven't you?",
     "AcceptsFeedback": true,
     "DownloadCount": 0,
-    "LastUpdate": 1797789545,
-    "DownloadLinkInstall": "https://github.com/aetherworkbench/DalamudRepo/releases/download/TwistOfFayte-v3.16.1/TwistOfFayte.zip",
-    "DownloadLinkUpdate": "https://github.com/aetherworkbench/DalamudRepo/releases/download/TwistOfFayte-v3.16.1/TwistOfFayte.zip",
+    "LastUpdate": 1797790210,
+    "DownloadLinkInstall": "https://github.com/aetherworkbench/DalamudRepo/releases/download/TwistOfFayte-v3.16.2/TwistOfFayte.zip",
+    "DownloadLinkUpdate": "https://github.com/aetherworkbench/DalamudRepo/releases/download/TwistOfFayte-v3.16.2/TwistOfFayte.zip",
     "DownloadLinkTesting": "",
     "RepoUrl": "https://github.com/aetherworkbench/DalamudRepo",
-    "IconUrl": "https://github.com/aetherworkbench/DalamudRepo/releases/download/TwistOfFayte-v3.16.1/TwistOfFayte-icon.png",
+    "IconUrl": "https://github.com/aetherworkbench/DalamudRepo/releases/download/TwistOfFayte-v3.16.2/TwistOfFayte-icon.png",
     "Tags": [
       "Fate"
     ]
