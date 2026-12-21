@@ -121,6 +121,18 @@ def git_log_messages(from_ref: str | None, oldest_first: bool = False) -> list[s
     return messages
 
 
+def has_plain_release_commit(from_ref: str) -> bool:
+    range_arg = f"{from_ref}..HEAD" if from_ref else "HEAD"
+    commits = run_git([
+        "log", "--no-merges", "--full-history", "--format=%H%x00%s", range_arg, "--", ".",
+        ":(top,exclude).github", ":(top,exclude).forgejo", ":(top,exclude)docs",
+        ":(top,exclude)scripts", ":(top,exclude)tests",
+        ":(glob,icase,exclude)**/*.md", ":(glob,icase,exclude)**/*.mdx",
+        ":(glob,icase,exclude)**/*.rst",
+    ])
+    return any(not HEADER_RE.match(commit.partition("\0")[2]) for commit in commits.splitlines())
+
+
 def bump_for_message(message: str) -> str:
     first_line = message.splitlines()[0] if message.splitlines() else ""
     header = HEADER_RE.match(first_line)
@@ -244,6 +256,8 @@ def main() -> int:
     messages = git_log_messages(stable.tag or None, oldest_first=True)
 
     next_version, bump = additive_bump(stable.version, messages, args.release_type)
+    if bump == "none" and has_plain_release_commit(stable.tag):
+        next_version, bump = apply_bump(stable.version, "patch"), "patch"
 
     should_release = args.mode == "testing" or bump != "none" or args.release_type != "auto"
     build = int(args.run_number or "0")
