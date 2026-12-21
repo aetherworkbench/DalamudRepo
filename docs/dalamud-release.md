@@ -14,18 +14,18 @@ Register new plugin publishers in [repos.txt](../repos.txt).
 ## Protected main and review
 
 Push changes to a topic branch and keep unfinished work in a draft. Mark a PR
-ready when it should merge and, for an eligible plugin change, publish. Use the
+ready for maintainer review when the change is ready to land. Use the
 [commit policy](../.github/workflows/commit-policy.yml) on PR commits alongside
 the repository's build checks. Use merge commits to preserve commit subjects
 for the release calculator.
 
-GitHub requires the check from the verified Proval App and conversation
-resolution. Proval reviews the current PR head and issues a formal verdict.
+GitHub requires a PR, passing required checks, and resolved review
+conversations before merging to `main`. Address review feedback, including
+ChatGPT Code Review feedback where enabled, and record fixes on the PR.
 List same-repository prerequisite issues on separate `Blocked by #123` lines
-in the PR description. Issues the PR fixes can use `Fixes #123`. Fix findings,
-record their resolution, and let Proval review the updated PR. When Proval or a
-required check is unavailable, inspect the check and webhook delivery. Retry
-the delivery or request a fresh review while GitHub keeps the PR open.
+in the PR description. Issues the PR fixes can use `Fixes #123`. The maintainer
+verifies those prerequisites are resolved, reviews the current head, checks
+its required CI, and merges manually. Recheck the head and CI after each push.
 
 ## Set up a source repository
 
@@ -245,9 +245,10 @@ Generate `pluginmaster.json` with [the feed updater](../scripts/update-feed-entr
 Make feed corrections in the generator. Preserve unrelated plugin entries and
 remove a listing only with explicit authorization. The
 [feed publisher](../scripts/github-publish.py) reconciles changes against the
-original staged baseline and opens a catalog PR. The PR requires fresh Proval
-approval and passing feed checks. Keep the result valid
-JSON with one entry per internal name.
+original staged baseline and opens a catalog PR. The maintainer reviews the
+current catalog PR head and merges manually after the required feed checks
+pass and review conversations are resolved. Keep the result valid JSON with
+one entry per internal name.
 
 Use metadata mode for a catalog-only display update. Set `DPC_REPO_URL` only
 when overriding the public catalog link, and leave the version and download
@@ -279,9 +280,10 @@ public feed.
 - If a generated catalog PR falls behind `main` and its staged artifact is
   still available, rerun the `publish` job from the original source workflow
   run. The publisher verifies the same immutable assets and refreshes the
-  existing PR against the current catalog. The new head requires fresh Proval
-  approval and CI. If the same plugin's live entry changed, inspect it and
-  restage the approved source SHA and version against a fresh snapshot.
+  existing PR against the current catalog. Verify the refreshed head with CI
+  and maintainer review before merging. If the same plugin's live entry changed,
+  inspect it and restage the approved source SHA and version against a fresh
+  snapshot.
   Recheck the public release and feed after recovery.
 
 ## Tinkerbox identity change
