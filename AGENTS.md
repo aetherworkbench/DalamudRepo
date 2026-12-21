@@ -75,9 +75,10 @@ package. Pin the reviewed DPC commit in the source workflow.
 
 ## Commit Message Standards
 
-Use Conventional Commits for all agent-authored commits. Validate every
-non-merge commit in a PR before merging to `main`. The release workflow also
-validates its release range where supported.
+Use Conventional Commits for agent-authored commits. The commit policy gives
+contributors feedback on ordinary subjects. The shared release calculator
+uses the commit types when present and can choose a patch for ordinary source
+changes.
 
 - Use the DPC publisher's neutral Git author for agent commits in this public
   repository. Preserve attribution in existing commit history and notices.

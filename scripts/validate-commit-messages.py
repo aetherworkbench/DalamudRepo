@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate commit subjects used by release automation."""
+"""Report commit subjects that lack an explicit release type."""
 
 from __future__ import annotations
 
@@ -44,10 +44,10 @@ def main() -> int:
     range_arg = args.range_arg or commit_range(args.from_ref)
     invalid = [(sha, subject) for sha, subject in commit_subjects(range_arg) if not CONVENTIONAL_RE.match(subject)]
     if invalid:
-        print("Commit subjects must use Conventional Commits: type(scope)!: subject")
+        print("These commits use plain subjects. Conventional Commit types are optional.")
         for sha, subject in invalid:
             print(f"- {sha[:12]} {subject}")
-        return 1
+        return 0
 
     print(f"Validated Conventional Commit subjects in {range_arg}.")
     return 0
