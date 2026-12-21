@@ -21,6 +21,7 @@ HEADER_RE = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]+\))?(?P<breaking>!)?: .+")
 NO_BUMP_TYPES = {"docs", "style", "refactor", "test", "build", "ci", "chore"}
 PATCH_TYPES = {"fix", "perf"}
 MINOR_TYPES = {"feat"}
+KNOWN_TYPES = NO_BUMP_TYPES | PATCH_TYPES | MINOR_TYPES
 BUMP_RANK = {"none": 0, "patch": 1, "minor": 2, "major": 3}
 ZERO_VERSION = (0, 0, 0, 0)
 
@@ -130,7 +131,12 @@ def has_plain_release_commit(from_ref: str) -> bool:
         ":(glob,icase,exclude)**/*.md", ":(glob,icase,exclude)**/*.mdx",
         ":(glob,icase,exclude)**/*.rst",
     ])
-    return any(not HEADER_RE.match(commit.partition("\0")[2]) for commit in commits.splitlines())
+    for commit in commits.splitlines():
+        subject = commit.partition("\0")[2]
+        header = HEADER_RE.match(subject)
+        if not header or header.group("type") not in KNOWN_TYPES:
+            return True
+    return False
 
 
 def bump_for_message(message: str) -> str:

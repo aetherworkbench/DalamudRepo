@@ -209,11 +209,13 @@ accepts an explicit SHA.
 | `release_type` | Use `auto` for the default version calculation. Select `patch`, `minor`, or `major` only when the release plan calls for it. |
 | `dry_run` | Use `true` for the preview. Switch to `false` for the approved release at the same SHA. |
 
-Conventional Commit types retain their existing version effects. When the
-unreleased range has no explicit bump, an ordinary non-merge commit that
-changes source or package inputs requests one patch. The fallback excludes
-Markdown and reStructuredText files and the top-level `docs`, `scripts`,
-`tests`, `.github`, and `.forgejo` directories.
+Recognized Conventional Commit types retain their existing version effects.
+When the unreleased range has no explicit bump, a non-merge commit without a
+recognized type requests one patch if it changes source or package inputs.
+The fallback excludes Markdown and reStructuredText files and the top-level
+`docs`, `scripts`, `tests`, `.github`, and `.forgejo` directories. Public
+notes use the existing maintenance summary when there are no eligible
+Conventional Commit entries.
 
 The shared release workflow uploads `release-preview` with the staged assets
 and generated feed. Download it with `gh run download RUN_ID -n release-preview`.

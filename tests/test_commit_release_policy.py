@@ -73,6 +73,13 @@ class CommitReleasePolicyTests(unittest.TestCase):
         self.assertEqual(release["tag"], "v1.2.3")
         self.assertEqual(release["should_release"], "false")
 
+    def test_unrecognized_prefix_is_eligible_for_the_patch_fallback(self):
+        self.commit("settings: preserve profiles during import", "Plugin/Plugin.cs")
+
+        release = self.version()
+        self.assertEqual(release["tag"], "v1.2.4")
+        self.assertEqual(release["should_release"], "true")
+
     def test_conventional_bumps_take_precedence_over_the_fallback(self):
         self.commit("Update default settings", "Plugin/Plugin.cs")
         self.commit("feat: add a profile picker", "Plugin/Profiles.cs")
