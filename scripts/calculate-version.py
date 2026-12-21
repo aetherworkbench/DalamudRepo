@@ -21,6 +21,7 @@ HEADER_RE = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]+\))?(?P<breaking>!)?: .+")
 NO_BUMP_TYPES = {"docs", "style", "refactor", "test", "build", "ci", "chore"}
 PATCH_TYPES = {"fix", "perf"}
 MINOR_TYPES = {"feat"}
+KNOWN_TYPES = NO_BUMP_TYPES | PATCH_TYPES | MINOR_TYPES
 BUMP_RANK = {"none": 0, "patch": 1, "minor": 2, "major": 3}
 ZERO_VERSION = (0, 0, 0, 0)
 
@@ -119,6 +120,23 @@ def git_log_messages(from_ref: str | None, oldest_first: bool = False) -> list[s
     if oldest_first:
         messages.reverse()
     return messages
+
+
+def has_plain_release_commit(from_ref: str) -> bool:
+    range_arg = f"{from_ref}..HEAD" if from_ref else "HEAD"
+    commits = run_git([
+        "log", "--no-merges", "--full-history", "--format=%H%x00%s", range_arg, "--", ".",
+        ":(top,exclude).github", ":(top,exclude).forgejo", ":(top,exclude)docs",
+        ":(top,exclude)scripts", ":(top,exclude)tests",
+        ":(glob,icase,exclude)**/*.md", ":(glob,icase,exclude)**/*.mdx",
+        ":(glob,icase,exclude)**/*.rst",
+    ])
+    for commit in commits.splitlines():
+        subject = commit.partition("\0")[2]
+        header = HEADER_RE.match(subject)
+        if not header or header.group("type") not in KNOWN_TYPES:
+            return True
+    return False
 
 
 def bump_for_message(message: str) -> str:
@@ -244,6 +262,8 @@ def main() -> int:
     messages = git_log_messages(stable.tag or None, oldest_first=True)
 
     next_version, bump = additive_bump(stable.version, messages, args.release_type)
+    if bump == "none" and has_plain_release_commit(stable.tag):
+        next_version, bump = apply_bump(stable.version, "patch"), "patch"
 
     should_release = args.mode == "testing" or bump != "none" or args.release_type != "auto"
     build = int(args.run_number or "0")

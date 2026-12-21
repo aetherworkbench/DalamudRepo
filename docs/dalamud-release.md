@@ -14,27 +14,27 @@ Register new plugin publishers in [repos.txt](../repos.txt).
 ## Protected main and review
 
 Push changes to a topic branch and keep unfinished work in a draft. Mark a PR
-ready when it should merge and, for an eligible plugin change, publish. Use the
+ready for maintainer review when the change is ready to land. Use the
 [commit policy](../.github/workflows/commit-policy.yml) on PR commits alongside
-the repository's build checks. Use merge commits to preserve validated commit
-subjects for the release calculator.
+the repository's build checks. Use merge commits to preserve commit subjects
+for the release calculator.
 
-GitHub requires the check from the verified Proval App and conversation
-resolution. Proval reviews the current PR head and issues a formal verdict.
+GitHub requires a PR, passing required checks, and resolved review
+conversations before merging to `main`. Address review feedback, including
+ChatGPT Code Review feedback where enabled, and record fixes on the PR.
 List same-repository prerequisite issues on separate `Blocked by #123` lines
-in the PR description. Issues the PR fixes can use `Fixes #123`. Fix findings,
-record their resolution, and let Proval review the updated PR. When Proval or a
-required check is unavailable, inspect the check and webhook delivery. Retry
-the delivery or request a fresh review while GitHub keeps the PR open.
+in the PR description. Issues the PR fixes can use `Fixes #123`. The maintainer
+verifies those prerequisites are resolved, reviews the current head, checks
+its required CI, and merges manually. Recheck the head and CI after each push.
 
 ## Set up a source repository
 
 Use the [shared build and release workflow](../.github/workflows/plugin-release.yml)
-for plugins that use Conventional Commits to calculate their release version,
-including AetherWire, Tinkerbox, and Twist of Fayte. Add source-specific
-checks as a prerequisite job in the caller workflow. Pin `uses` and
-`automation_ref` to the same reviewed DalamudRepo commit. If the caller uses
-`vars.DPC_TOOLS_SHA` as `automation_ref`, set that variable to the same SHA.
+for plugins with calculated versions, including AetherWire, Tinkerbox, and
+Twist of Fayte. Add source-specific checks as a prerequisite job in the
+caller workflow. Pin `uses` to the reviewed workflow commit. Pin
+`automation_ref` to the reviewed tools commit. For a tools-only update, keep
+the workflow pin that matches the publisher's federation policy.
 The caller grants `contents: write` for the source tag and `id-token: write`
 for catalog publication. The build job receives `contents: read`.
 
@@ -206,8 +206,16 @@ accepts an explicit SHA.
 | --- | --- |
 | `source_sha` | Full approved commit SHA when the workflow exposes this input. For workflows that use the selected ref instead, check the resolved commit before publishing. |
 | `source_ref` | Documented ref or commit to stage for testing when the workflow exposes it. Verify the SHA resolved by the run. |
-| `release_type` | Use `auto` for the Conventional Commits version calculation. Select `patch`, `minor`, or `major` only when the release plan calls for it. |
+| `release_type` | Use `auto` for the default version calculation. Select `patch`, `minor`, or `major` only when the release plan calls for it. |
 | `dry_run` | Use `true` for the preview. Switch to `false` for the approved release at the same SHA. |
+
+Recognized Conventional Commit types retain their existing version effects.
+When the unreleased range has no explicit bump, a non-merge commit without a
+recognized type requests one patch if it changes source or package inputs.
+The fallback excludes Markdown and reStructuredText files and the top-level
+`docs`, `scripts`, `tests`, `.github`, and `.forgejo` directories. Public
+notes use the existing maintenance summary when there are no eligible
+Conventional Commit entries.
 
 The shared release workflow uploads `release-preview` with the staged assets
 and generated feed. Download it with `gh run download RUN_ID -n release-preview`.
@@ -237,9 +245,10 @@ Generate `pluginmaster.json` with [the feed updater](../scripts/update-feed-entr
 Make feed corrections in the generator. Preserve unrelated plugin entries and
 remove a listing only with explicit authorization. The
 [feed publisher](../scripts/github-publish.py) reconciles changes against the
-original staged baseline and opens a catalog PR. The PR requires fresh Proval
-approval and passing feed checks. Keep the result valid
-JSON with one entry per internal name.
+original staged baseline and opens a catalog PR. The maintainer reviews the
+current catalog PR head and merges manually after the required feed checks
+pass and review conversations are resolved. Keep the result valid JSON with
+one entry per internal name.
 
 Use metadata mode for a catalog-only display update. Set `DPC_REPO_URL` only
 when overriding the public catalog link, and leave the version and download
@@ -271,9 +280,10 @@ public feed.
 - If a generated catalog PR falls behind `main` and its staged artifact is
   still available, rerun the `publish` job from the original source workflow
   run. The publisher verifies the same immutable assets and refreshes the
-  existing PR against the current catalog. The new head requires fresh Proval
-  approval and CI. If the same plugin's live entry changed, inspect it and
-  restage the approved source SHA and version against a fresh snapshot.
+  existing PR against the current catalog. Verify the refreshed head with CI
+  and maintainer review before merging. If the same plugin's live entry changed,
+  inspect it and restage the approved source SHA and version against a fresh
+  snapshot.
   Recheck the public release and feed after recovery.
 
 ## Tinkerbox identity change
