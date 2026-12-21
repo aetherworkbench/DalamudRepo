@@ -29,10 +29,11 @@ own documented scope and publication rules.
   isolated checkout. Use a draft PR for work that should stay open. Mark a PR
   ready when the work is authorized to land on `main`. Every change to
   `main`, including catalog automation and recovery, goes through a PR.
-- Proval reviews the current PR head. Fix each blocker, record the resolution
-  on the PR, and wait for fresh approval and CI. A ready PR merges
-  automatically when Proval approves, the checks pass, and review threads and
-  designated blocking issues are resolved. Leave the PR open if a gate fails.
+- Address review feedback, including ChatGPT Code Review feedback where enabled.
+  Record fixes on the PR and resolve review conversations. After each push,
+  verify the current PR head and its required CI. The maintainer reviews that
+  head and merges manually once the checks pass and conversations and
+  designated blocking issues are resolved.
 - Start with focused checks. Report build, test, package, and in-game evidence
   separately. Use the approved build environment and follow the workstation's
   test limits. Verify the remote commit and its CI after pushing. Fix or revert
@@ -66,12 +67,12 @@ package. Pin the reviewed DPC commit in the source workflow.
 
 1. Prepare the version and release notes using the source repository's rules.
    Run required build, tests, package checks, and any supported preview.
-2. Land the approved source PR. For an enrolled plugin the merge starts stable
-   release evaluation at its exact merged SHA. Get explicit authorization
-   for a first public release or a manual testing publication.
-3. Follow the generated catalog PR through Proval and feed validation. Verify
-   public assets and the feed after it merges. Record the source SHA, workflow
-   run, release URL, catalog PR, and any outstanding in-game checks.
+2. The maintainer merges the verified source PR. For an enrolled plugin the
+   merge starts stable release evaluation at its exact merged SHA. Get explicit
+   authorization for a first public release or a manual testing publication.
+3. Follow the generated catalog PR through feed validation and maintainer
+   review. Verify public assets and the feed after it merges. Record the source
+   SHA, workflow run, release URL, catalog PR, and any outstanding in-game checks.
 
 ## Commit Message Standards
 
