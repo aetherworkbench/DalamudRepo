@@ -249,12 +249,13 @@ remove a listing only with explicit authorization. The
 original staged baseline and opens a catalog PR. Keep the result valid JSON
 with one entry per internal name.
 
-The [AetherWire catalog workflow](../.github/workflows/merge-aetherwire-catalog.yml)
-merges publisher-authored stable PRs after feed validation passes on their
-current head. It checks that only AetherWire's feed entry changes and that the
-install and update URLs match the stable release. GitHub enforces the required
-checks and resolved conversations on the merge. The maintainer reviews and
-merges other catalog PRs after their checks pass and conversations are resolved.
+The [stable catalog workflow](../.github/workflows/merge-stable-catalog.yml)
+merges stable release PRs from the DPC publisher after feed validation passes
+on their current head. It checks that the released plugin is the only feed
+entry that changes and that its install and update URLs match the stable
+release. GitHub enforces the required checks and resolved conversations on the
+merge. The maintainer reviews and merges other catalog PRs after their checks
+pass and conversations are resolved.
 
 Use metadata mode for a catalog-only display update. Set `DPC_REPO_URL` only
 when overriding the public catalog link, and leave the version and download

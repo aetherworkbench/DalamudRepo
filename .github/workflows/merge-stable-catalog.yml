@@ -1,9 +1,11 @@
-name: Merge AetherWire catalog releases
+name: Merge stable catalog releases
 
 on:
   workflow_run:
     workflows: [Validate the public plugin feed]
-    branches: ['dpc-release/AetherWire-v*']
+    branches:
+      - 'dpc-release/*-v*'
+      - '!dpc-release/*-v*-testing.*'
     types: [completed]
 
 permissions: {}
@@ -20,7 +22,7 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      - name: Merge the validated AetherWire feed update
+      - name: Merge the validated stable feed update
         env:
           GH_TOKEN: ${{ github.token }}
           CATALOG: ${{ github.repository }}
@@ -28,9 +30,10 @@ jobs:
           VALIDATED_HEAD: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          if [[ ! "$RELEASE_BRANCH" =~ ^dpc-release/AetherWire-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$RELEASE_BRANCH" =~ ^dpc-release/([A-Za-z0-9][A-Za-z0-9._-]*)-v[0-9]+(\.[0-9]+){2,4}$ ]]; then
             exit 0
           fi
+          plugin=${BASH_REMATCH[1]}
           [[ "$VALIDATED_HEAD" =~ ^[0-9a-f]{40}$ ]]
 
           api="repos/$CATALOG"
@@ -40,7 +43,7 @@ jobs:
               .[] | select(.head.sha == $head and .head.repo.full_name == $catalog
                 and .user.login == "aetherworkbench-releases[bot]" and .draft == false)')
           if [[ -z "$pull" ]]; then
-            echo "No open publisher PR matches the validated AetherWire commit."
+            echo "No open publisher PR matches the validated catalog commit."
             exit 0
           fi
 
@@ -54,13 +57,13 @@ jobs:
             > "$RUNNER_TEMP/feed-base.json"
           gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/pluginmaster.json?ref=$VALIDATED_HEAD" \
             > "$RUNNER_TEMP/feed-candidate.json"
-          archive="https://github.com/$CATALOG/releases/download/${RELEASE_BRANCH#dpc-release/}/AetherWire.zip"
-          jq -e --slurpfile base "$RUNNER_TEMP/feed-base.json" --arg archive "$archive" '
-            def other_plugins: map(select(.InternalName != "AetherWire"));
+          archive="https://github.com/$CATALOG/releases/download/${RELEASE_BRANCH#dpc-release/}/$plugin.zip"
+          jq -e --slurpfile base "$RUNNER_TEMP/feed-base.json" --arg plugin "$plugin" --arg archive "$archive" '
+            def other_plugins: map(select(.InternalName != $plugin));
             (other_plugins == ($base[0] | other_plugins)) and
-            (map(select(.InternalName == "AetherWire")) | length == 1 and
+            (map(select(.InternalName == $plugin)) | length == 1 and
               .[0].DownloadLinkInstall == $archive and .[0].DownloadLinkUpdate == $archive)
           ' "$RUNNER_TEMP/feed-candidate.json" >/dev/null
 
           gh api --method PUT "$api/pulls/$number/merge" -f "sha=$VALIDATED_HEAD" \
-            -f merge_method=merge | jq -er 'select(.merged) | "Merged the AetherWire catalog PR at \(.sha)"'
+            -f merge_method=merge | jq -er 'select(.merged) | "Merged the stable catalog PR at \(.sha)"'
