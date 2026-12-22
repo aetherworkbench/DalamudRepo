@@ -20,6 +20,7 @@ Search for these names in `/xlplugins`. See current versions in the [installer f
 
 | Plugin | Command | What it does |
 | --- | --- | --- |
+| AetherWire | `/aetherwire setup` | Connects local coding agents to live FFXIV and Dalamud state for plugin development. |
 | DoH SkillMaster | `/dohsm` | Plans crafting, gathering, and sales using recent market data, material costs, and your inventory. |
 | Tinkerbox | `/tinkerbox` | Opt-in interface and utility tweaks, including Wayfarer travel menus, Armoury Cleanup, and cutscene controls. |
 | Twist of Fayte | `/tof` | Automates cooperative FATE farming and includes gemstone shopping. Requires Lifestream for teleports and vnavmesh for navigation. Uses TextAdvance for FATE NPC dialogue. |
