@@ -33,7 +33,8 @@ own documented scope and publication rules.
   Record fixes on the PR and resolve review conversations. After each push,
   verify the current PR head and its required CI. The maintainer reviews that
   head and merges manually once the checks pass and conversations and
-  designated blocking issues are resolved.
+  designated blocking issues are resolved. Generated catalog PRs follow the
+  [catalog merge rules](docs/dalamud-release.md#update-and-verify-the-feed).
 - Start with focused checks. Report build, test, package, and in-game evidence
   separately. Use the approved build environment and follow the workstation's
   test limits. Verify the remote commit and its CI after pushing. Fix or revert
@@ -70,9 +71,10 @@ package. Pin the reviewed DPC commit in the source workflow.
 2. The maintainer merges the verified source PR. For an enrolled plugin the
    merge starts stable release evaluation at its exact merged SHA. Get explicit
    authorization for a first public release or a manual testing publication.
-3. Follow the generated catalog PR through feed validation and maintainer
-   review. Verify public assets and the feed after it merges. Record the source
-   SHA, workflow run, release URL, catalog PR, and any outstanding in-game checks.
+3. Follow the generated catalog PR through feed validation and its documented
+   merge process. Verify public assets and the feed after it merges. Record
+   the source SHA, workflow run, release URL, catalog PR, and any outstanding
+   in-game checks.
 
 ## Commit Message Standards
 

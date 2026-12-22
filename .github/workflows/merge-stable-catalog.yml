@@ -1,0 +1,69 @@
+name: Merge stable catalog releases
+
+on:
+  workflow_run:
+    workflows: [Validate the public plugin feed]
+    branches:
+      - 'dpc-release/*-v*'
+      - '!dpc-release/*-v*-testing.*'
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/validate-feed.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Merge the validated stable feed update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATALOG: ${{ github.repository }}
+          RELEASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          VALIDATED_HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_BRANCH" =~ ^dpc-release/([A-Za-z0-9][A-Za-z0-9._-]*)-v[0-9]+(\.[0-9]+){2,4}$ ]]; then
+            exit 0
+          fi
+          plugin=${BASH_REMATCH[1]}
+          [[ "$VALIDATED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+
+          api="repos/$CATALOG"
+          pull=$(gh api --method GET "$api/pulls" -f state=open -f base=main \
+            -f "head=${CATALOG%%/*}:$RELEASE_BRANCH" | jq -c \
+            --arg head "$VALIDATED_HEAD" --arg catalog "$CATALOG" '
+              .[] | select(.head.sha == $head and .head.repo.full_name == $catalog
+                and .user.login == "aetherworkbench-releases[bot]" and .draft == false)')
+          if [[ -z "$pull" ]]; then
+            echo "No open publisher PR matches the validated catalog commit."
+            exit 0
+          fi
+
+          number=$(jq -er '.number | numbers' <<< "$pull")
+          base=$(jq -er '.base.sha | select(test("^[0-9a-f]{40}$"))' <<< "$pull")
+          gh api "$api/pulls/$number/files?per_page=2" | jq -e '
+            length == 1 and .[0].filename == "pluginmaster.json" and .[0].status == "modified"
+          ' >/dev/null
+
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/pluginmaster.json?ref=$base" \
+            > "$RUNNER_TEMP/feed-base.json"
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/pluginmaster.json?ref=$VALIDATED_HEAD" \
+            > "$RUNNER_TEMP/feed-candidate.json"
+          archive="https://github.com/$CATALOG/releases/download/${RELEASE_BRANCH#dpc-release/}/$plugin.zip"
+          jq -e --slurpfile base "$RUNNER_TEMP/feed-base.json" --arg plugin "$plugin" --arg archive "$archive" '
+            def other_plugins: map(select(.InternalName != $plugin));
+            (other_plugins == ($base[0] | other_plugins)) and
+            (map(select(.InternalName == $plugin)) | length == 1 and
+              .[0].DownloadLinkInstall == $archive and .[0].DownloadLinkUpdate == $archive)
+          ' "$RUNNER_TEMP/feed-candidate.json" >/dev/null
+
+          gh api --method PUT "$api/pulls/$number/merge" -f "sha=$VALIDATED_HEAD" \
+            -f merge_method=merge | jq -er 'select(.merged) | "Merged the stable catalog PR at \(.sha)"'

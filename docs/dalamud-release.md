@@ -26,6 +26,7 @@ List same-repository prerequisite issues on separate `Blocked by #123` lines
 in the PR description. Issues the PR fixes can use `Fixes #123`. The maintainer
 verifies those prerequisites are resolved, reviews the current head, checks
 its required CI, and merges manually. Recheck the head and CI after each push.
+Generated catalog PRs follow the [catalog merge rules](#update-and-verify-the-feed).
 
 ## Set up a source repository
 
@@ -245,10 +246,16 @@ Generate `pluginmaster.json` with [the feed updater](../scripts/update-feed-entr
 Make feed corrections in the generator. Preserve unrelated plugin entries and
 remove a listing only with explicit authorization. The
 [feed publisher](../scripts/github-publish.py) reconciles changes against the
-original staged baseline and opens a catalog PR. The maintainer reviews the
-current catalog PR head and merges manually after the required feed checks
-pass and review conversations are resolved. Keep the result valid JSON with
-one entry per internal name.
+original staged baseline and opens a catalog PR. Keep the result valid JSON
+with one entry per internal name.
+
+The [stable catalog workflow](../.github/workflows/merge-stable-catalog.yml)
+merges stable release PRs from the DPC publisher after feed validation passes
+on their current head. It checks that the released plugin is the only feed
+entry that changes and that its install and update URLs match the stable
+release. GitHub enforces the required checks and resolved conversations on the
+merge. The maintainer reviews and merges other catalog PRs after their checks
+pass and conversations are resolved.
 
 Use metadata mode for a catalog-only display update. Set `DPC_REPO_URL` only
 when overriding the public catalog link, and leave the version and download
@@ -280,10 +287,10 @@ public feed.
 - If a generated catalog PR falls behind `main` and its staged artifact is
   still available, rerun the `publish` job from the original source workflow
   run. The publisher verifies the same immutable assets and refreshes the
-  existing PR against the current catalog. Verify the refreshed head with CI
-  and maintainer review before merging. If the same plugin's live entry changed,
-  inspect it and restage the approved source SHA and version against a fresh
-  snapshot.
+  existing PR against the current catalog. Check the refreshed head and follow
+  the [catalog merge rules](#update-and-verify-the-feed). If the same plugin's
+  live entry changed, inspect it and restage the approved source SHA and version
+  against a fresh snapshot.
   Recheck the public release and feed after recovery.
 
 ## Tinkerbox identity change
