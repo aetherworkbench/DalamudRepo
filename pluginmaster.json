@@ -1,6 +1,35 @@
 [
   {
     "Author": "DPC",
+    "Name": "AetherWire",
+    "InternalName": "AetherWire",
+    "AssemblyVersion": "0.1.0.0",
+    "Description": "Inspect live game and plugin state through a local MCP server. Run /aetherwire setup after installing to connect an agent and install the bundled skills.",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "LoadPriority": 0,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "Punchline": "Local-only development bridge for agent-assisted plugin work.",
+    "AcceptsFeedback": true,
+    "DownloadCount": 0,
+    "LastUpdate": 1797950684,
+    "DownloadLinkInstall": "https://github.com/aetherworkbench/DalamudRepo/releases/download/AetherWire-v0.1.0/AetherWire.zip",
+    "DownloadLinkUpdate": "https://github.com/aetherworkbench/DalamudRepo/releases/download/AetherWire-v0.1.0/AetherWire.zip",
+    "DownloadLinkTesting": "",
+    "RepoUrl": "https://github.com/aetherworkbench/DalamudRepo",
+    "IconUrl": "https://github.com/aetherworkbench/DalamudRepo/releases/download/AetherWire-v0.1.0/AetherWire-icon.png",
+    "Tags": [
+      "dev",
+      "local"
+    ],
+    "MinimumDalamudVersion": "15.0.0.0"
+  },
+  {
+    "Author": "DPC",
     "Name": "xBMR",
     "InternalName": "BossModReborn",
     "AssemblyVersion": "7.5.8.3400",
